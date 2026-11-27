@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { sql } from "@/lib/db";
 
-export const dynamic = "force-dynamic";
+
 
 function parseThaiOrSlashDate(val: unknown): string | null {
   if (!val) return null;
