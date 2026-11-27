@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { sql } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 function parseThaiOrSlashDate(val: unknown): string | null {
   if (!val) return null;
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -10,7 +12,6 @@ function parseThaiOrSlashDate(val: unknown): string | null {
   const str = String(val).trim();
   if (!str || str === "-") return null;
 
-  // รองรับรูปแบบ DD/MM/YYYY
   const slashMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
     const day = slashMatch[1].padStart(2, "0");

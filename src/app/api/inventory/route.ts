@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const items = await sql`
@@ -53,7 +55,6 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
-    // เพิ่มรายการอะไหล่ใหม่เข้าสต๊อกหลัก
     if (body.action === "create_item") {
       const { part_code, part_name, stock_qty, min_stock_qty, unit_price } = body;
       if (!part_code || !part_name) {
@@ -77,7 +78,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ item: created });
     }
 
-    // บันทึกรับเข้า (in) หรือ เบิกออก (out)
     const inventoryId = Number(body.inventory_id);
     const txType = body.tx_type as "in" | "out";
     const qty = Number(body.qty);

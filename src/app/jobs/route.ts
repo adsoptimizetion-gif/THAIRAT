@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const jobs = await sql`
@@ -47,7 +49,6 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
-    // จ่ายคิวชิ้นงานอัตโนมัติให้ช่างที่มาทำงานวันนี้ (งานค้างน้อยที่สุด)
     if (body.action === "auto_dispatch") {
       const workDate = body.work_date || new Date().toISOString().slice(0, 10);
 
@@ -127,7 +128,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // สร้างใบงานรถเข้าใหม่
     const {
       license_plate,
       brand,

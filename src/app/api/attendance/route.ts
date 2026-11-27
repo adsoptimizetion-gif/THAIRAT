@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
     const workDate =
@@ -40,7 +42,6 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
-    // สร้างพนักงานใหม่ (หากส่ง action = create_employee)
     if (body.action === "create_employee") {
       const { employee_code, full_name, role, department, base_salary, commission_per_part } = body;
       if (!employee_code || !full_name || !department) {
@@ -49,10 +50,10 @@ export async function POST(req: NextRequest) {
       const [created] = await sql`
         INSERT INTO employees (employee_code, full_name, role, department, base_salary, commission_per_part)
         VALUES (
-          ${employee_code.trim()},
-          ${full_name.trim()},
+          ${String(employee_code).trim()},
+          ${String(full_name).trim()},
           ${role || "technician"},
-          ${department.trim()},
+          ${String(department).trim()},
           ${Number(base_salary || 0)},
           ${Number(commission_per_part || 0)}
         )
@@ -67,7 +68,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ employee: created });
     }
 
-    // บันทึกการลงเวลา
     const workDate = body.work_date || new Date().toISOString().slice(0, 10);
     const employeeId = Number(body.employee_id);
     const status = body.status as "present" | "late" | "leave" | "absent";
