@@ -82,13 +82,9 @@ ALTER TABLE stock_transactions ADD COLUMN IF NOT EXISTS unit_cost NUMERIC(12,2) 
 ALTER TABLE stock_transactions ADD COLUMN IF NOT EXISTS transfer_ref UUID;
 ALTER TABLE stock_transactions ADD COLUMN IF NOT EXISTS created_by_user_id BIGINT REFERENCES app_users(id);
 ALTER TABLE stock_transactions ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
-UPDATE stock_transactions t
-SET branch_id = i.branch_id
-FROM inventory_items v
-CROSS JOIN branches i
-WHERE t.inventory_item_id = v.id
-  AND i.branch_code = 'NAWAMIN'
-  AND t.branch_id IS NULL;
+UPDATE stock_transactions
+SET branch_id = (SELECT id FROM branches WHERE branch_code = 'NAWAMIN')
+WHERE branch_id IS NULL;
 
 CREATE TABLE IF NOT EXISTS employee_branch_assignments (
   id BIGSERIAL PRIMARY KEY,
