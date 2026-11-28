@@ -365,6 +365,8 @@ export default function RepairOpsPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>รีเฟรชข้อมูล Neon</span>
           </button>
+          <button onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.assign("/login"); }}
+            className="w-full px-3 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200">ออกจากระบบ</button>
         </div>
       </aside>
 
