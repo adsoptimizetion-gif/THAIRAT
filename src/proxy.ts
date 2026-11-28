@@ -3,6 +3,9 @@ import { readSessionToken, SESSION_COOKIE } from "@/lib/session";
 
 function requiredPermission(path: string, method: string) {
   if (path === "/api/auth/me" || path === "/api/auth/logout" || path === "/api/auth/change-password") return null;
+  if (path === "/admin") return "employees.manage";
+  if (path === "/attendance") return "attendance.view";
+  if (path === "/work") return "stations.manage";
   if (path === "/api/overview") return "dashboard.view";
   if (path === "/api/jobs/import") return "jobs.manage";
   if (path === "/api/jobs") return method === "GET" ? "jobs.view" : "jobs.manage";
@@ -13,6 +16,11 @@ function requiredPermission(path: string, method: string) {
   if (path === "/api/attendance") return method === "GET" ? "attendance.view" : "attendance.manage";
   if (path === "/api/branches") return method === "GET" ? "attendance.view" : "settings.manage";
   if (path.startsWith("/api/admin/employees")) return "employees.manage";
+  if (path === "/api/workflow") return method === "GET" ? "jobs.view" : "stations.manage";
+  if (path.startsWith("/api/jobs/") && path.includes("/messages")) return "chat.use";
+  if (path.startsWith("/api/jobs/") && path.includes("/photos")) return "chat.use";
+  if (path === "/api/analytics") return "analytics.view";
+  if (path === "/api/inventory/branch") return method === "GET" ? "inventory.view" : "inventory.manage";
   return null;
 }
 
