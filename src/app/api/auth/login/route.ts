@@ -33,8 +33,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "บัญชีนี้ยังตั้งค่ารหัสผ่านไม่สมบูรณ์" }, { status: 503 });
     }
     const actual = pbkdf2Sync(password, salt, iterations, expected.length, "sha256");
-    if (!timingSafeEqual(actual, expected)) {
-      return NextResponse.json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, { status: 401 });
+    if (!timingSafeEqual(actual, expected)) return NextResponse.json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, { status: 401 });
+
+    const [basePermissions, overrides] = await Promise.all([
+      sql`SELECT permission_code FROM repair_ops_role_permissions WHERE role_code=${String(user.role_code)}`,
+      sql`SELECT permission_code,is_granted FROM repair_ops_user_permission_overrides WHERE user_id=${String(user.user_id)}`,
+    ]);
+    const permissionSet = new Set(basePermissions.map((row) => String((row as Record<string, unknown>).permission_code)));
+    for (const row of overrides as Record<string, unknown>[]) {
+      const code = String(row.permission_code);
+      if (row.is_granted) permissionSet.add(code);
+      else permissionSet.delete(code);
+    }
+    if (String(user.role_code) === "OWNER") {
+      const all = await sql`SELECT permission_code FROM repair_ops_permissions`;
+      for (const row of all) permissionSet.add(String((row as Record<string, unknown>).permission_code));
     }
 
     const sessionUser = {
@@ -42,6 +55,7 @@ export async function POST(request: NextRequest) {
       username: String(user.username),
       displayName: String(user.display_name),
       role: String(user.role_code),
+      permissions: [...permissionSet],
       mustChangePassword: Boolean(user.must_change_password),
     };
     await sql`UPDATE repair_ops_user_accounts SET last_login_at=NOW() WHERE id=${sessionUser.userId}`;
