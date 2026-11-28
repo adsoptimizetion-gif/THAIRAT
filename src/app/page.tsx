@@ -30,6 +30,12 @@ type ActiveTab = "overview" | "queue" | "parts" | "inventory" | "hr";
 
 export default function RepairOpsPage() {
   const [tab, setTab] = useState<ActiveTab>("overview");
+  const [sessionPermissions, setSessionPermissions] = useState<string[]>([]);
+  useEffect(() => {
+    fetch("/api/auth/me", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
+      .then((data) => setSessionPermissions(data?.user?.permissions ?? []))
+      .catch(() => setSessionPermissions([]));
+  }, []);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -354,6 +360,9 @@ export default function RepairOpsPage() {
                 <span>{item.label}</span>
               </button>
             ))}
+            {sessionPermissions.includes("attendance.view") && <a href="/attendance" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">เช็คอินพนักงาน</a>}
+            {sessionPermissions.includes("employees.manage") && <a href="/admin" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">แอดมิน / สิทธิ์ / สาขา</a>}
+            {sessionPermissions.includes("stations.manage") && <a href="/work" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">สายพานสถานี / ชิ้นงาน</a>}
           </nav>
         </div>
 
