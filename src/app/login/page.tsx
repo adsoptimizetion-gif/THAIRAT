@@ -20,7 +20,7 @@ export default function LoginPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) { setError(result.error || "เข้าสู่ระบบไม่สำเร็จ"); return; }
-      window.location.assign("/");
+      window.location.assign(result.mustChangePassword ? "/change-password" : "/");
     } catch {
       setError("เชื่อมต่อระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
     } finally {
@@ -50,7 +50,7 @@ export default function LoginPage() {
             {busy ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
           </button>
         </form>
-        <p className="mt-5 text-xs leading-5 text-slate-500">รหัสผ่านเริ่มต้นให้เจ้าของระบบโดยตรง และเปลี่ยนได้จาก Environment Variables ของ Vercel</p>
+        <p className="mt-5 text-xs leading-5 text-slate-500">บัญชีผู้ใช้และสิทธิ์จัดเก็บในฐานข้อมูล RepairOps หากเป็นการเข้าใช้ครั้งแรก ระบบจะให้เปลี่ยนรหัสผ่านก่อน</p>
       </section>
     </main>
   );
