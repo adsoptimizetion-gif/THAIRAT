@@ -59,11 +59,11 @@ export async function GET(req: NextRequest) {
         GROUP BY e.id ORDER BY completed_piece_credit DESC,e.full_name
       `,
       sql`
-        SELECT b.id AS branch_id,b.branch_name,i.id AS inventory_item_id,i.part_code,i.part_name,i.unit_price,
+        SELECT b.id AS branch_id,b.branch_name,i.id AS inventory_item_id,i.part_code,i.part_name,i.unit_price,i.is_demo,
           COALESCE(bs.quantity,0) AS quantity
         FROM inventory_items i CROSS JOIN repair_ops_branches b
         LEFT JOIN repair_ops_branch_stock bs ON bs.inventory_item_id=i.id AND bs.branch_id=b.id
-        WHERE i.is_demo=FALSE AND b.is_active=TRUE
+        WHERE b.is_active=TRUE
           AND (${branchId}::bigint IS NULL OR b.id=${branchId})
           AND (${session.role === "OWNER" || session.role === "ADMIN"}
             OR b.id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
