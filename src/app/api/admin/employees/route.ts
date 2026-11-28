@@ -19,7 +19,13 @@ export async function GET(request: NextRequest) {
         SELECT e.id,e.employee_code,e.full_name,e.role AS employee_role,e.department,
           e.base_salary,e.commission_per_part,e.is_active,e.branch_id,
           b.branch_code,CASE b.branch_code WHEN 'NAWAMIN' THEN 'นวมินทร์' WHEN 'RANGSIT' THEN 'รังสิต' ELSE b.branch_name END AS branch_name,
-          a.id::text AS user_id,a.username,a.role_code,a.is_active AS account_active
+          a.id::text AS user_id,a.username,a.role_code,a.is_active AS account_active,
+          ARRAY(SELECT p.permission_code FROM repair_ops_permissions p
+            WHERE COALESCE(
+              (SELECT o.is_granted FROM repair_ops_user_permission_overrides o WHERE o.user_id=a.id AND o.permission_code=p.permission_code),
+              EXISTS(SELECT 1 FROM repair_ops_role_permissions rp WHERE rp.role_code=a.role_code AND rp.permission_code=p.permission_code),
+              FALSE
+            )) AS permission_codes
         FROM employees e LEFT JOIN repair_ops_branches b ON b.id=e.branch_id
         LEFT JOIN repair_ops_user_accounts a ON a.employee_id=e.id
         ORDER BY e.employee_code
@@ -104,13 +110,11 @@ export async function PUT(request: NextRequest) {
         WITH target AS (
           UPDATE repair_ops_user_accounts SET role_code=${roleCode},branch_id=${branchId},updated_at=NOW()
           WHERE id=${userId} AND is_active=TRUE RETURNING id
-        ), removed AS (
-          DELETE FROM repair_ops_user_permission_overrides WHERE user_id IN (SELECT id FROM target)
-          RETURNING user_id
         ), seed AS (SELECT id FROM target)
         INSERT INTO repair_ops_user_permission_overrides(user_id,permission_code,is_granted)
         SELECT seed.id,p.permission_code,p.permission_code=ANY(${permissionCodes}::text[])
         FROM seed CROSS JOIN repair_ops_permissions p
+        ON CONFLICT(user_id,permission_code) DO UPDATE SET is_granted=EXCLUDED.is_granted
       `;
     } else {
       await sql`UPDATE repair_ops_user_accounts SET role_code=${roleCode},branch_id=${branchId},updated_at=NOW() WHERE id=${userId} AND is_active=TRUE`;
