@@ -9,8 +9,31 @@ const [me]=await sql`SELECT employee_id,branch_id FROM repair_ops_user_accounts 
 const branches=await sql`SELECT id,branch_name FROM repair_ops_branches b WHERE is_active AND (${wide} OR b.id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint) OR b.id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${s.userId}::bigint)) ORDER BY branch_name`;
 const admin=["OWNER","ADMIN","BRANCH_MANAGER","OFFICE"].includes(s.role);
 const attendance=await sql`SELECT e.id,e.employee_code,e.full_name,e.department,a.work_date::text,a.event_type,a.occurred_at::text,a.approval_status,a.outside_radius,a.note FROM repair_ops_attendance_events a JOIN employees e ON e.id=a.employee_id WHERE a.work_date>=${month+"-01"}::date AND a.work_date<(${month+"-01"}::date+INTERVAL '1 month') AND (${admin} AND (${branch}::bigint IS NULL OR a.branch_id=${branch}) OR a.employee_id=${Number(me.employee_id||0)}) ORDER BY a.work_date DESC,a.occurred_at DESC`;
+const date=p.get("date")||new Date().toISOString().slice(0,10);
+const daily=await sql`
+SELECT e.id AS employee_id,e.employee_code,e.full_name,e.department,COALESCE(e.branch_id,ua.branch_id) AS branch_id,b.branch_name,
+ MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN')::text AS check_in_at,
+ CASE
+  WHEN EXISTS(SELECT 1 FROM repair_ops_leave_requests l WHERE l.employee_id=e.id AND l.status='APPROVED' AND ${date}::date BETWEEN l.start_date AND l.end_date) THEN 'LEAVE'
+  WHEN MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN') IS NULL AND ${date}::date<(NOW() AT TIME ZONE 'Asia/Bangkok')::date THEN 'ABSENT'
+  WHEN MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN') IS NULL THEN 'NOT_CHECKED_IN'
+  WHEN (MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN'))::time > TIME '09:00' THEN 'LATE'
+  ELSE 'PRESENT' END AS attendance_status
+FROM employees e
+LEFT JOIN repair_ops_user_accounts ua ON ua.employee_id=e.id AND ua.is_active=TRUE
+LEFT JOIN repair_ops_branches b ON b.id=COALESCE(e.branch_id,ua.branch_id)
+LEFT JOIN repair_ops_attendance_events a ON a.employee_id=e.id AND a.work_date=${date}::date
+WHERE e.is_active=TRUE AND (
+ (${admin} AND (${branch}::bigint IS NULL OR COALESCE(e.branch_id,ua.branch_id)=${branch})
+  AND (${wide} OR COALESCE(e.branch_id,ua.branch_id)=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint)
+   OR COALESCE(e.branch_id,ua.branch_id) IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${s.userId}::bigint)))
+ OR (NOT ${admin} AND e.id=${Number(me.employee_id||0)})
+)
+GROUP BY e.id,e.employee_code,e.full_name,e.department,COALESCE(e.branch_id,ua.branch_id),b.branch_name
+ORDER BY e.full_name
+`;
 const leaves=await sql`SELECT l.id,l.employee_id,e.full_name,e.department,l.branch_id,b.branch_name,l.leave_type,l.start_date::text,l.end_date::text,l.reason,l.status,l.requested_at::text FROM repair_ops_leave_requests l JOIN employees e ON e.id=l.employee_id JOIN repair_ops_branches b ON b.id=l.branch_id WHERE l.start_date<(${month+"-01"}::date+INTERVAL '1 month') AND l.end_date>=${month+"-01"}::date AND (${admin} AND (${branch}::bigint IS NULL OR l.branch_id=${branch}) OR l.employee_id=${Number(me.employee_id||0)}) ORDER BY l.start_date`;
-return out({month,branches,attendance,leaves,is_hr:admin,employee_id:me.employee_id});}catch(e){console.error("HR GET",e);return out({error:"โหลดข้อมูล HR ไม่สำเร็จ"},500)}}
+return out({month,date,branches,attendance,daily,leaves,is_hr:admin,employee_id:me.employee_id});}catch(e){console.error("HR GET",e);return out({error:"โหลดข้อมูล HR ไม่สำเร็จ"},500)}}
 export async function POST(req:NextRequest){const s=readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);if(!s)return out({error:"กรุณาเข้าสู่ระบบ"},401);try{const b=await req.json(),action=String(b.action||"");
 if(action==="request_leave"){const start=String(b.start_date||""),end=String(b.end_date||""),type=String(b.leave_type||"");if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start||!["ANNUAL","SICK","PERSONAL","OTHER"].includes(type))return out({error:"ข้อมูลวันลาไม่ถูกต้อง"},400);
 const [me]=await sql`SELECT employee_id,branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint AND is_active=TRUE`;if(!me?.employee_id||!me.branch_id)return out({error:"บัญชีนี้ยังไม่ผูกพนักงานและสาขา"},409);
