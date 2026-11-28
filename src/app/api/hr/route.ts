@@ -9,7 +9,7 @@ const [me]=await sql`SELECT employee_id,branch_id FROM repair_ops_user_accounts 
 const branches=await sql`SELECT id,branch_name FROM repair_ops_branches b WHERE is_active AND (${wide} OR b.id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint) OR b.id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${s.userId}::bigint)) ORDER BY branch_name`;
 const admin=["OWNER","ADMIN","BRANCH_MANAGER","OFFICE"].includes(s.role);
 const attendance=await sql`SELECT e.id,e.employee_code,e.full_name,e.department,a.work_date::text,a.event_type,a.occurred_at::text,a.approval_status,a.outside_radius,a.note FROM repair_ops_attendance_events a JOIN employees e ON e.id=a.employee_id WHERE a.work_date>=${month+"-01"}::date AND a.work_date<(${month+"-01"}::date+INTERVAL '1 month') AND (${admin} AND (${branch}::bigint IS NULL OR a.branch_id=${branch}) OR a.employee_id=${Number(me.employee_id||0)}) ORDER BY a.work_date DESC,a.occurred_at DESC`;
-const date=p.get("date")||new Date().toISOString().slice(0,10);
+const date=p.get("date")||today;
 const daily=await sql`
 SELECT e.id AS employee_id,e.employee_code,e.full_name,e.department,COALESCE(e.branch_id,ua.branch_id) AS branch_id,b.branch_name,
  MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN')::text AS check_in_at,
@@ -17,7 +17,7 @@ SELECT e.id AS employee_id,e.employee_code,e.full_name,e.department,COALESCE(e.b
   WHEN EXISTS(SELECT 1 FROM repair_ops_leave_requests l WHERE l.employee_id=e.id AND l.status='APPROVED' AND ${date}::date BETWEEN l.start_date AND l.end_date) THEN 'LEAVE'
   WHEN MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN') IS NULL AND ${date}::date<(NOW() AT TIME ZONE 'Asia/Bangkok')::date THEN 'ABSENT'
   WHEN MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN') IS NULL THEN 'NOT_CHECKED_IN'
-  WHEN (MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN'))::time > TIME '09:00' THEN 'LATE'
+  WHEN (MIN(a.occurred_at) FILTER(WHERE a.event_type='CHECK_IN') AT TIME ZONE 'Asia/Bangkok')::time > TIME '09:00' THEN 'LATE'
   ELSE 'PRESENT' END AS attendance_status
 FROM employees e
 LEFT JOIN repair_ops_user_accounts ua ON ua.employee_id=e.id AND ua.is_active=TRUE
