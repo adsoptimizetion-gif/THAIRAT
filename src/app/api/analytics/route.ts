@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
       `,
       sql`
         SELECT j.id,j.job_no,j.license_plate,j.brand,j.model,j.check_in_date::text,j.completed_date::text,j.delivered_date::text,
-          j.labor_revenue,j.branch_id,b.branch_name
+          j.labor_revenue,COALESCE((SELECT SUM(x.estimated_amount) FROM repair_ops_labor_cost_allocations x WHERE x.repair_job_id=j.id),0) AS estimated_staff_cost,j.branch_id,b.branch_name
         FROM repair_jobs j LEFT JOIN repair_ops_branches b ON b.id=j.branch_id
         WHERE (j.check_in_date BETWEEN ${from}::date AND ${to}::date
             OR j.completed_date BETWEEN ${from}::date AND ${to}::date
@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
             OR j.branch_id IN (SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
         ORDER BY j.check_in_date DESC,j.id DESC LIMIT 500
       `,
-      sql`SELECT id,branch_code,branch_name FROM repair_ops_branches WHERE is_active=TRUE ORDER BY branch_name`
+      sql`SELECT id,branch_code,branch_name FROM repair_ops_branches b WHERE is_active=TRUE AND (${session.role === "OWNER" || session.role === "ADMIN"} OR b.id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint) OR b.id IN (SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint)) ORDER BY branch_name`
     ]);
     const totals = series.reduce((a, r) => ({
       vehicles_in: a.vehicles_in + Number(r.vehicles_in || 0),
