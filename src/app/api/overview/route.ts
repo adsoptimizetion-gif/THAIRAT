@@ -19,7 +19,6 @@ export async function GET(req: NextRequest) {
         UNION ALL SELECT 1 FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint AND branch_id=${branchId}) AS allowed`;
       if (!access[0]?.allowed) return NextResponse.json({ error: "ไม่มีสิทธิ์เข้าถึงสาขานี้" }, { status: 403 });
     }
-    const scope = `AND (${branchId}::bigint IS NULL OR branch_id=${branchId})`;
     const [jobsStats] = await sql`
       SELECT COUNT(*) FILTER (WHERE j.check_in_date=${today}::date) AS cars_in_today,
         COUNT(*) FILTER (WHERE j.delivered_date=${today}::date) AS cars_out_today,
