@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RepairOps
 
-## Getting Started
+RepairOps is the companion operations app for RIZENIC Body & Paint. It imports a vehicle snapshot from the main ERP and records technician responsibility by vehicle part and repair station. ERP vehicle status remains authoritative; the assignment board does not move vehicles through a conveyor workflow.
 
-First, run the development server:
+## Modules
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- Overview and monthly calendar: received, repair-finished, delivered, and backlog counts.
+- Vehicle import and assignment board: Excel import keyed by ERP report ID; assign or skip a station for each imported part, with a per-vehicle team chat.
+- Assignment history and technician summary: completed assignment records and daily/monthly counts of parts and participating vehicles. No salary or commission values are shown.
+- Inventory: branch-specific item balances, receipts, and issues; an issue may reference an ERP job or be general use.
+- HR: self-service check-in/out, attendance history, a monthly leave calendar, leave requests, and branch HR review.
+- Admin: grant ERP employees a RepairOps role, branch scope, and module permissions.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Stack
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Next.js App Router, TypeScript, Tailwind CSS
+- Neon Postgres with `@neondatabase/serverless`
+- Excel parsing with `xlsx`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Local setup
 
-## Learn More
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env.local`, set `DATABASE_URL` and `AUTH_SECRET` (at least 32 characters).
+3. Review and apply `sql/schema.sql` to the Neon database used by the ERP. This creates RepairOps tables and does not change ERP vehicle status.
+4. Grant the OWNER role to the existing ERP employee/account named Gxem with `sql/bootstrap-owner.sql`. This does not set or change that employee's ERP password.
+5. Run `npm run dev` and open `http://localhost:3000`.
 
-To learn more about Next.js, take a look at the following resources:
+Do not commit `.env.local` or run schema changes against a production database without reviewing the SQL first. Applying schema or deploying is a separate operation from editing this repository.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Data model notes
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `repair_ops_jobs` snapshots imported vehicle fields and is keyed by `erp_report_id`; plate numbers are intentionally not unique.
+- `repair_ops_job_parts` stores imported main/sub parts as individual records.
+- `repair_ops_part_station_assignments` stores a responsible technician or a reason for skipping a specific station. It does not update ERP status.
+- `repair_ops_job_messages` stores vehicle-specific team messages with the sender and server timestamp.
+- `repair_ops_inventory_items` and `repair_ops_inventory_movements` keep stock isolated by branch and preserve movement history.
+- Attendance timestamps come from PostgreSQL and are displayed in Asia/Bangkok time. GPS coordinates are checked against the branch radius on the server.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See `docs/excel-import.md` for accepted workbook columns and `AGENTS.md` for development rules.

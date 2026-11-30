@@ -1,121 +1,56 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sql } from "@/lib/db";
+import { getSql } from "@/lib/db";
+import { canAccessBranch, canAccessModule, getUser, hasRole, routeError } from "@/lib/auth";
 
+export const runtime = "nodejs";
 
-
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const items = await sql`
-      SELECT id, part_code, part_name, stock_qty, min_stock_qty, unit_price
-      FROM inventory_items
-      ORDER BY id ASC
-    `;
-
-    const transactions = await sql`
-      SELECT
-        t.id,
-        t.tx_date::text,
-        t.inventory_id,
-        i.part_code,
-        i.part_name,
-        t.tx_type,
-        t.qty,
-        t.job_order_id,
-        r.license_plate,
-        t.employee_id,
-        e.full_name AS employee_name,
-        t.note
-      FROM stock_transactions t
-      JOIN inventory_items i ON i.id = t.inventory_id
-      LEFT JOIN repair_jobs r ON r.id = t.job_order_id
-      LEFT JOIN employees e ON e.id = t.employee_id
-      ORDER BY t.tx_date DESC, t.id DESC
-      LIMIT 30
-    `;
-
-    return NextResponse.json({
-      items: items.map((i) => ({
-        ...i,
-        stock_qty: Number(i.stock_qty ?? 0),
-        min_stock_qty: Number(i.min_stock_qty ?? 0),
-        unit_price: Number(i.unit_price ?? 0),
-      })),
-      transactions: transactions.map((t) => ({
-        ...t,
-        qty: Number(t.qty ?? 0),
-      })),
-    });
-  } catch (err) {
-    console.error("GET /api/inventory error:", err);
-    return NextResponse.json({ error: "Failed to load inventory" }, { status: 500 });
-  }
+    const user = await getUser(request);
+    if (!user) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    if (!canAccessModule(user, "INVENTORY")) return NextResponse.json({ error: "ไม่มีสิทธิ์ดูคลังสินค้า" }, { status: 403 });
+    const branch = request.nextUrl.searchParams.get("branch") || "";
+    if (branch && !canAccessBranch(user, branch)) return NextResponse.json({ error: "ไม่มีสิทธิ์ดูคลังสาขานี้" }, { status: 403 });
+    const sql = getSql();
+    const rows = branch
+      ? await sql`SELECT i.*,COALESCE((SELECT json_agg(m ORDER BY m.created_at DESC) FROM (SELECT movement_type,quantity,erp_report_id,reference_no,note,created_at FROM repair_ops_inventory_movements WHERE item_id=i.id ORDER BY created_at DESC LIMIT 5) m),'[]') AS recent_movements FROM repair_ops_inventory_items i WHERE i.branch_name=${branch} AND i.is_active=TRUE ORDER BY i.item_name`
+      : await sql`SELECT i.*,COALESCE((SELECT json_agg(m ORDER BY m.created_at DESC) FROM (SELECT movement_type,quantity,erp_report_id,reference_no,note,created_at FROM repair_ops_inventory_movements WHERE item_id=i.id ORDER BY created_at DESC LIMIT 5) m),'[]') AS recent_movements FROM repair_ops_inventory_items i WHERE i.branch_name=ANY(${user.branches}::text[]) OR (${user.role === "OWNER"} AND i.is_active=TRUE) ORDER BY i.branch_name,i.item_name`;
+    return NextResponse.json(rows.filter((row) => canAccessBranch(user, String(row.branch_name || "")) && row.is_active));
+  } catch (error) { return routeError(error); }
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    const body = await req.json();
-
-    if (body.action === "create_item") {
-      const { part_code, part_name, stock_qty, min_stock_qty, unit_price } = body;
-      if (!part_code || !part_name) {
-        return NextResponse.json({ error: "กรอกรหัสและชื่ออะไหล่ให้ครบ" }, { status: 400 });
-      }
-      const [created] = await sql`
-        INSERT INTO inventory_items (part_code, part_name, stock_qty, min_stock_qty, unit_price)
-        VALUES (
-          ${String(part_code).trim()},
-          ${String(part_name).trim()},
-          ${Number(stock_qty || 0)},
-          ${Number(min_stock_qty || 0)},
-          ${Number(unit_price || 0)}
-        )
-        ON CONFLICT (part_code) DO UPDATE SET
-          part_name = EXCLUDED.part_name,
-          min_stock_qty = EXCLUDED.min_stock_qty,
-          unit_price = EXCLUDED.unit_price
-        RETURNING *
-      `;
-      return NextResponse.json({ item: created });
+    const user = await getUser(request);
+    if (!user) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    if (!canAccessModule(user, "INVENTORY") || !hasRole(user, ["OWNER", "MANAGER", "INVENTORY"])) return NextResponse.json({ error: "ไม่มีสิทธิ์บันทึกรายการคลัง" }, { status: 403 });
+    const body = await request.json();
+    const sql = getSql();
+    if (body.action === "CREATE_ITEM") {
+      const sku = String(body.sku ?? "").trim();
+      const name = String(body.item_name ?? "").trim();
+      const branch = String(body.branch_name || user.branchName).trim();
+      const reorder = Number(body.reorder_level ?? 0);
+      if (!sku || !name || !branch || !canAccessBranch(user, branch) || !Number.isFinite(reorder) || reorder < 0) return NextResponse.json({ error: "ตรวจสอบรหัสสินค้า ชื่อสินค้า สาขา และจุดเตือน" }, { status: 400 });
+      const rows = await sql`INSERT INTO repair_ops_inventory_items (sku,item_name,unit,reorder_level,location,branch_name) VALUES (${sku},${name},${String(body.unit || "ชิ้น").trim()},${reorder},${String(body.location ?? "").trim() || null},${branch}) RETURNING *`;
+      await sql`INSERT INTO repair_ops_audit_log (employee_id,branch_name,action,entity_type,entity_id,details) VALUES (${user.employeeId},${branch},'CREATE_STOCK_ITEM','INVENTORY_ITEM',${String(rows[0].id)},${JSON.stringify({ sku, item_name: name })}::jsonb)`;
+      return NextResponse.json(rows[0], { status: 201 });
     }
-
-    const inventoryId = Number(body.inventory_id);
-    const txType = body.tx_type as "in" | "out";
-    const qty = Number(body.qty);
-    const jobOrderId = body.job_order_id ? Number(body.job_order_id) : null;
-    const employeeId = body.employee_id ? Number(body.employee_id) : null;
-    const note = body.note ? String(body.note).trim() : null;
-
-    if (!inventoryId || !["in", "out"].includes(txType) || !(qty > 0)) {
-      return NextResponse.json({ error: "ข้อมูลรับเข้า-เบิกออกไม่ถูกต้อง" }, { status: 400 });
+    const itemId = Number(body.item_id);
+    const type = String(body.movement_type ?? "");
+    const qty = Number(body.quantity);
+    const erpReportId = String(body.erp_report_id ?? "").trim();
+    if (!Number.isSafeInteger(itemId) || !["RECEIVE", "ISSUE"].includes(type) || !Number.isFinite(qty) || qty <= 0 || (erpReportId && !/^\d+$/.test(erpReportId))) return NextResponse.json({ error: "ระบุสินค้า ประเภทรายการ และจำนวนให้ถูกต้อง" }, { status: 400 });
+    const item = await sql`SELECT branch_name FROM repair_ops_inventory_items WHERE id=${itemId} AND is_active=TRUE LIMIT 1`;
+    if (!item.length || !canAccessBranch(user, String(item[0].branch_name))) return NextResponse.json({ error: "ไม่พบสินค้า หรือไม่มีสิทธิ์คลังสาขานี้" }, { status: 404 });
+    if (erpReportId) {
+      const job = await sql`SELECT erp_report_id FROM repair_ops_jobs WHERE erp_report_id=${erpReportId}::bigint AND branch_name=${String(item[0].branch_name)} LIMIT 1`;
+      if (!job.length) return NextResponse.json({ error: "เลขใบงานไม่มีในสาขาคลังนี้ หากเบิกใช้ทั่วไปให้เว้นว่าง" }, { status: 400 });
     }
-
-    const [current] = await sql`
-      SELECT id, stock_qty FROM inventory_items WHERE id = ${inventoryId}
-    `;
-    if (!current) {
-      return NextResponse.json({ error: "ไม่พบรายการอะไหล่" }, { status: 404 });
-    }
-
-    const currentQty = Number(current.stock_qty ?? 0);
-    if (txType === "out" && currentQty < qty) {
-      return NextResponse.json({ error: "ยอดคงเหลือในสต๊อกไม่เพียงพอสำหรับเบิกออก" }, { status: 400 });
-    }
-
-    const nextQty = txType === "in" ? currentQty + qty : currentQty - qty;
-
-    await sql`
-      UPDATE inventory_items SET stock_qty = ${nextQty} WHERE id = ${inventoryId}
-    `;
-
-    const [tx] = await sql`
-      INSERT INTO stock_transactions (inventory_id, tx_type, qty, job_order_id, employee_id, note)
-      VALUES (${inventoryId}, ${txType}, ${qty}, ${jobOrderId}, ${employeeId}, ${note})
-      RETURNING *
-    `;
-
-    return NextResponse.json({ transaction: tx, stock_qty: nextQty });
-  } catch (err) {
-    console.error("POST /api/inventory error:", err);
-    return NextResponse.json({ error: "Failed to record stock transaction" }, { status: 500 });
-  }
+    const delta = type === "RECEIVE" ? qty : -qty;
+    const rows = await sql`WITH updated AS (UPDATE repair_ops_inventory_items SET quantity_on_hand=quantity_on_hand+${delta},updated_at=clock_timestamp() WHERE id=${itemId} AND is_active=TRUE AND quantity_on_hand+${delta}>=0 RETURNING id,branch_name,quantity_on_hand), movement AS (INSERT INTO repair_ops_inventory_movements (item_id,movement_type,quantity,erp_report_id,reference_no,note,created_by) SELECT id,${type},${qty},${erpReportId ? Number(erpReportId) : null},${String(body.reference_no ?? "").trim() || null},${String(body.note ?? "").trim() || null},${user.employeeId} FROM updated RETURNING id) SELECT updated.id,updated.branch_name,updated.quantity_on_hand,movement.id AS movement_id FROM updated JOIN movement ON TRUE`;
+    if (!rows.length) return NextResponse.json({ error: "สต็อกคงเหลือไม่พอสำหรับการเบิก" }, { status: 409 });
+    await sql`INSERT INTO repair_ops_audit_log (employee_id,branch_name,action,entity_type,entity_id,details) VALUES (${user.employeeId},${String(item[0].branch_name)},${type},'INVENTORY_ITEM',${String(itemId)},${JSON.stringify({ quantity: qty, erp_report_id: erpReportId || null, reference_no: body.reference_no || null })}::jsonb)`;
+    return NextResponse.json(rows[0]);
+  } catch (error) { return routeError(error); }
 }

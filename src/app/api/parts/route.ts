@@ -1,130 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sql } from "@/lib/db";
-import { readSessionToken, SESSION_COOKIE } from "@/lib/session";
+import { getSql } from "@/lib/db";
+import { canAccessBranch, canAccessModule, getUser, routeError } from "@/lib/auth";
 
+export const runtime = "nodejs";
 
-
-export async function GET(req: NextRequest) {
-  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
-  const allBranches = session.role === "OWNER" || session.role === "ADMIN";
+export async function GET(request: NextRequest) {
   try {
-    const items = await sql`
-      SELECT
-        p.id,
-        p.repair_job_id,
-        r.job_no,
-        r.license_plate,
-        p.part_category,
-        p.part_name,
-        p.qty,
-        p.assigned_tech_id,
-        e.full_name AS assigned_tech_name,
-        p.split_weight,
-        p.part_status,
-        p.completed_at::text
-      FROM job_part_items p
-      JOIN repair_jobs r ON r.id = p.repair_job_id
-      LEFT JOIN employees e ON e.id = p.assigned_tech_id
-      WHERE (${allBranches} OR r.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
-        OR r.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
-      ORDER BY p.id DESC
-    `;
-
-    const kpiRows = await sql`
-      SELECT
-        e.id AS employee_id,
-        e.employee_code,
-        e.full_name,
-        e.department,
-        COALESCE(SUM(p.qty * p.split_weight) FILTER (WHERE p.part_status = 'done'), 0) AS completed_parts_weighted,
-        COALESCE(SUM(p.qty) FILTER (WHERE p.part_status IN ('pending', 'in_progress')), 0) AS active_parts_count,
-        e.commission_per_part,
-        e.base_salary,
-        COALESCE((SELECT SUM(a.deduction_amount) FROM attendance a WHERE a.employee_id = e.id), 0) AS deduction_total
-      FROM employees e
-      LEFT JOIN job_part_items p ON p.assigned_tech_id = e.id
-      WHERE e.is_active = TRUE AND (${allBranches} OR e.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
-        OR e.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
-      GROUP BY e.id
-      ORDER BY completed_parts_weighted DESC, e.id ASC
-    `;
-
-    const kpi = kpiRows.map((row) => {
-      const completedWeighted = Number(row.completed_parts_weighted ?? 0);
-      const commRate = Number(row.commission_per_part ?? 0);
-      const baseSalary = Number(row.base_salary ?? 0);
-      const deduction = Number(row.deduction_total ?? 0);
-      return {
-        employee_id: Number(row.employee_id),
-        employee_code: String(row.employee_code),
-        full_name: String(row.full_name),
-        department: String(row.department),
-        completed_parts_weighted: Number(completedWeighted.toFixed(2)),
-        active_parts_count: Number(row.active_parts_count ?? 0),
-        commission_per_part: commRate,
-        base_salary: baseSalary,
-        deduction_total: deduction,
-        estimated_income: Number((baseSalary + completedWeighted * commRate - deduction).toFixed(2)),
-      };
-    });
-
-    return NextResponse.json({
-      items: items.map((i) => ({
-        ...i,
-        qty: Number(i.qty ?? 1),
-        split_weight: Number(i.split_weight ?? 1),
-      })),
-      kpi,
-    });
-  } catch (err) {
-    console.error("GET /api/parts error:", err);
-    return NextResponse.json({ error: "Failed to load parts & KPI" }, { status: 500 });
-  }
-}
-
-export async function PATCH(req: NextRequest) {
-  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
-  const allBranches = session.role === "OWNER" || session.role === "ADMIN";
-  try {
-    const body = await req.json();
-    const id = Number(body.id);
-    if (!id) return NextResponse.json({ error: "Missing part item id" }, { status: 400 });
-
-    const partStatus = body.part_status as "pending" | "in_progress" | "done" | undefined;
-    const assignedTechId =
-      body.assigned_tech_id === "" || body.assigned_tech_id === null
-        ? null
-        : body.assigned_tech_id !== undefined
-        ? Number(body.assigned_tech_id)
-        : undefined;
-    const splitWeight = body.split_weight !== undefined ? Number(body.split_weight) : undefined;
-
-    const [updated] = await sql`
-      UPDATE job_part_items
-      SET
-        part_status = COALESCE(${partStatus ?? null}, part_status),
-        completed_at = CASE
-          WHEN ${partStatus ?? null} = 'done' THEN NOW()
-          WHEN ${partStatus ?? null} IN ('pending', 'in_progress') THEN NULL
-          ELSE completed_at
-        END,
-        assigned_tech_id = CASE
-          WHEN ${assignedTechId === undefined ? "skip" : "set"} = 'set' THEN ${assignedTechId ?? null}
-          ELSE assigned_tech_id
-        END,
-        split_weight = COALESCE(${splitWeight ?? null}, split_weight)
-      WHERE id = ${id} AND EXISTS(SELECT 1 FROM repair_jobs r WHERE r.id=job_part_items.repair_job_id AND (
-        ${allBranches} OR r.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
-        OR r.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint)))
-      RETURNING *
-    `;
-
-    if (!updated) return NextResponse.json({ error: "ไม่พบชิ้นงานในสาขาที่คุณเข้าถึงได้" }, { status: 404 });
-    return NextResponse.json({ item: updated });
-  } catch (err) {
-    console.error("PATCH /api/parts error:", err);
-    return NextResponse.json({ error: "Failed to update part item" }, { status: 500 });
-  }
+    const user = await getUser(request);
+    if (!user) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    if (!canAccessModule(user, "TECHNICIANS")) return NextResponse.json({ error: "ไม่มีสิทธิ์ดูสรุปผลงานช่าง" }, { status: 403 });
+    const branch = request.nextUrl.searchParams.get("branch") || "";
+    const from = request.nextUrl.searchParams.get("from") || "";
+    const to = request.nextUrl.searchParams.get("to") || "";
+    if (branch && !canAccessBranch(user, branch)) return NextResponse.json({ error: "ไม่มีสิทธิ์ดูสาขานี้" }, { status: 403 });
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) return NextResponse.json({ error: "รูปแบบวันที่ต้องเป็น YYYY-MM-DD" }, { status: 400 });
+    const sql = getSql();
+    const records = await sql`SELECT a.id,a.station_code,s.station_name,a.employee_id::text AS employee_id,e.employee_name,e.employee_code::text AS employee_code,p.id AS job_part_id,p.part_group,p.part_name,p.quantity,j.erp_report_id::text AS erp_report_id,j.job_no,j.plate_number,j.branch_name,a.created_at FROM repair_ops_part_station_assignments a JOIN repair_ops_job_parts p ON p.id=a.job_part_id JOIN repair_ops_jobs j ON j.erp_report_id=p.erp_report_id JOIN repair_ops_stations s ON s.station_code=a.station_code LEFT JOIN rizenicemployeemaster e ON e.employee_id=a.employee_id WHERE a.employee_id IS NOT NULL AND (${branch || null}::text IS NULL OR j.branch_name=${branch}) AND (${user.role === "OWNER"} OR j.branch_name=ANY(${user.branches}::text[])) AND (${from || null}::date IS NULL OR a.created_at >= ${from || null}::date) AND (${to || null}::date IS NULL OR a.created_at < (${to || null}::date + INTERVAL '1 day')) ORDER BY a.created_at DESC LIMIT 2000`;
+    const summary = await sql`WITH assigned_parts AS (SELECT DISTINCT a.employee_id,e.employee_code,e.employee_name,j.branch_name,p.id AS job_part_id,p.quantity,j.erp_report_id FROM repair_ops_part_station_assignments a JOIN repair_ops_job_parts p ON p.id=a.job_part_id JOIN repair_ops_jobs j ON j.erp_report_id=p.erp_report_id JOIN rizenicemployeemaster e ON e.employee_id=a.employee_id WHERE a.employee_id IS NOT NULL AND (${branch || null}::text IS NULL OR j.branch_name=${branch}) AND (${user.role === "OWNER"} OR j.branch_name=ANY(${user.branches}::text[])) AND (${from || null}::date IS NULL OR a.created_at >= ${from || null}::date) AND (${to || null}::date IS NULL OR a.created_at < (${to || null}::date + INTERVAL '1 day'))), station_counts AS (SELECT a.employee_id,j.branch_name,COUNT(DISTINCT a.station_code)::int AS stations FROM repair_ops_part_station_assignments a JOIN repair_ops_job_parts p ON p.id=a.job_part_id JOIN repair_ops_jobs j ON j.erp_report_id=p.erp_report_id WHERE a.employee_id IS NOT NULL AND (${branch || null}::text IS NULL OR j.branch_name=${branch}) AND (${user.role === "OWNER"} OR j.branch_name=ANY(${user.branches}::text[])) AND (${from || null}::date IS NULL OR a.created_at >= ${from || null}::date) AND (${to || null}::date IS NULL OR a.created_at < (${to || null}::date + INTERVAL '1 day')) GROUP BY a.employee_id,j.branch_name) SELECT ap.employee_id::text AS employee_id,ap.employee_code::text AS employee_code,ap.employee_name,ap.branch_name,COUNT(DISTINCT ap.job_part_id)::int AS part_records,COALESCE(SUM(ap.quantity),0)::float8 AS pieces,COUNT(DISTINCT ap.erp_report_id)::int AS cars,COALESCE(MAX(sc.stations),0)::int AS stations FROM assigned_parts ap LEFT JOIN station_counts sc ON sc.employee_id=ap.employee_id AND sc.branch_name=ap.branch_name GROUP BY ap.employee_id,ap.employee_code,ap.employee_name,ap.branch_name ORDER BY pieces DESC,cars DESC,ap.employee_name`;
+    return NextResponse.json({ records: records.filter((r) => canAccessBranch(user, String(r.branch_name))), summary: summary.filter((r) => canAccessBranch(user, String(r.branch_name))) });
+  } catch (error) { return routeError(error); }
 }

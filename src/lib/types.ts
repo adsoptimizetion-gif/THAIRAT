@@ -1,99 +1,77 @@
-export type AttendanceStatus = "present" | "late" | "leave" | "absent";
-export type PartStatus = "pending" | "in_progress" | "done";
-export type StockTxType = "in" | "out";
+export type OpsRole = "OWNER" | "MANAGER" | "DISPATCHER" | "TECHNICIAN" | "HR" | "INVENTORY" | "QC";
+export type OpsModule = "OVERVIEW" | "CALENDAR" | "JOBS" | "HISTORY" | "TECHNICIANS" | "INVENTORY" | "HR" | "ADMIN";
+export type PartGroup = "MAIN" | "SUB" | "OTHER";
 
-export interface Employee {
-  id: number;
-  employee_code: string;
-  full_name: string;
-  role: "sa" | "technician" | "admin";
-  department: string;
-  base_salary: number;
-  commission_per_part: number;
-  is_active: boolean;
-}
-
-export interface AttendanceRecord {
-  id: number;
-  work_date: string;
-  employee_id: number;
-  full_name: string;
-  department: string;
-  role: string;
-  status: AttendanceStatus;
-  deduction_amount: number;
-}
-
-export interface RepairJob {
-  id: number;
+export type RepairOpsJob = {
+  erp_report_id: string;
   job_no: string;
-  seq_no: number | null;
-  license_plate: string;
-  brand: string | null;
+  branch_name: string;
+  plate_number: string;
+  make: string | null;
   model: string | null;
-  color: string | null;
-  vin_or_engine_no: string | null;
-  co_assignee_text: string | null;
-  check_in_date: string | null;
-  target_date: string | null;
-  completed_date: string | null;
-  delivered_date: string | null;
-  station_progress: string | null;
-  job_status: string;
-  forward_department: string | null;
-  remarks: string | null;
-  main_parts_count: number;
-  sub_parts_count: number;
-}
+  vin_no: string | null;
+  customer_name: string | null;
+  received_at: string | null;
+  estimated_completion: string | null;
+  repair_finished_at: string | null;
+  delivered_at: string | null;
+  erp_status: string | null;
+  assignment_completed_at: string | null;
+};
 
-export interface JobPartItem {
+export type RepairJobPart = {
   id: number;
-  repair_job_id: number;
-  job_no: string;
-  license_plate: string;
-  part_category: "main" | "sub";
+  erp_report_id: string;
+  part_group: PartGroup;
+  source_position: number;
   part_name: string;
-  qty: number;
-  assigned_tech_id: number | null;
-  assigned_tech_name: string | null;
-  split_weight: number;
-  part_status: PartStatus;
-  completed_at: string | null;
-}
+  quantity: number;
+};
 
-export interface TechKpiSummary {
-  employee_id: number;
+export type PartStationAssignment = {
+  id: number;
+  job_part_id: number;
+  station_code: string;
+  employee_id: string | null;
+  skip_reason: string | null;
+  assigned_by: string;
+  updated_at: string;
+};
+
+export type InventoryMovementType = "RECEIVE" | "ISSUE" | "ADJUST";
+
+export type InventoryItem = {
+  id: number;
+  sku: string;
+  item_name: string;
+  unit: string;
+  quantity_on_hand: number;
+  reorder_level: number;
+  location: string | null;
+  branch_name: string;
+};
+
+export type AttendanceRecord = {
+  id: number;
+  employee_id: string;
   employee_code: string;
-  full_name: string;
-  department: string;
-  completed_parts_weighted: number;
-  active_parts_count: number;
-  commission_per_part: number;
-  base_salary: number;
-  deduction_total: number;
-  estimated_income: number;
-}
+  employee_name: string;
+  branch_name: string;
+  work_date: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  status: "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
+};
 
-export interface InventoryItem {
+export type LeaveRequest = {
   id: number;
-  part_code: string;
-  part_name: string;
-  stock_qty: number;
-  min_stock_qty: number;
-  unit_price: number;
-}
+  employee_id: string;
+  branch_name: string;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+};
 
-export interface StockTransaction {
-  id: number;
-  tx_date: string;
-  inventory_id: number;
-  part_code: string;
-  part_name: string;
-  tx_type: StockTxType;
-  qty: number;
-  job_order_id: number | null;
-  license_plate: string | null;
-  employee_id: number | null;
-  employee_name: string | null;
-  note: string | null;
-}
+export type ApiError = { error: string; details?: string[] };
