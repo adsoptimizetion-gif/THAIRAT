@@ -29,7 +29,7 @@ export default function ProductionWorkPage() {
     const body = await response.json();
     if (response.ok) {
       setData(body);
-      if (!branchId && body.branches?.length) { const next = String(body.selectedBranchId || body.branches[0].id); setBranch(next); if (next !== branchId) { await refresh(next); return; } }
+      if (!branchId && body.branches?.length) { const next = String(body.selectedBranchId || body.branches[0].id); setBranch(next); const scoped = await fetch("/api/production-work?branch_id=" + next, { cache: "no-store" }); const scopedData = await scoped.json(); if (scoped.ok) setData(scopedData); else setError(scopedData.error || "โหลดข้อมูลสาขาไม่สำเร็จ"); }
     } else setError(body.error || "โหลดข้อมูลไม่สำเร็จ");
     setLoading(false);
   }, [branch]);
