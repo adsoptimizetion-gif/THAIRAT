@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     const branches = await sql`
       SELECT b.id,b.branch_code,
         CASE b.branch_code WHEN 'NAWAMIN' THEN 'นวมินทร์' WHEN 'RANGSIT' THEN 'รังสิต' ELSE b.branch_name END AS branch_name,
-        b.latitude,b.longitude,b.attendance_radius_m,b.is_active,
+        b.latitude,b.longitude,b.attendance_radius_m,b.attendance_late_after::text,b.is_active,
         COUNT(DISTINCT e.id)::int AS employee_count
       FROM repair_ops_branches b
       LEFT JOIN employees e ON e.branch_id=b.id AND e.is_active=TRUE
@@ -33,6 +33,8 @@ export async function PUT(request: NextRequest) {
   const latitude = body?.latitude === null || body?.latitude === "" ? null : Number(body?.latitude);
   const longitude = body?.longitude === null || body?.longitude === "" ? null : Number(body?.longitude);
   const radius = Number(body?.attendance_radius_m);
+  const lateAfter = body?.attendance_late_after ? String(body.attendance_late_after) : null;
+  if(lateAfter && !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(lateAfter)) return NextResponse.json({ error: "เวลาเริ่มนับสายไม่ถูกต้อง" }, { status: 400 });
   if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(radius) || radius < 50 || radius > 10000) {
     return NextResponse.json({ error: "กรุณาระบุสาขาและรัศมี 50–10,000 เมตร" }, { status: 400 });
   }
@@ -44,9 +46,9 @@ export async function PUT(request: NextRequest) {
   try {
     const rows = await sql`
       UPDATE repair_ops_branches
-      SET latitude=${latitude},longitude=${longitude},attendance_radius_m=${radius}
+      SET latitude=${latitude},longitude=${longitude},attendance_radius_m=${radius},attendance_late_after=COALESCE(${lateAfter}::time,attendance_late_after)
       WHERE id=${id} AND is_active=TRUE
-      RETURNING id,branch_code,latitude,longitude,attendance_radius_m
+      RETURNING id,branch_code,latitude,longitude,attendance_radius_m,attendance_late_after::text
     `;
     if (!rows.length) return NextResponse.json({ error: "ไม่พบสาขา" }, { status: 404 });
     return NextResponse.json({ branch: rows[0] });
