@@ -34,7 +34,7 @@ export async function PUT(request: NextRequest) {
   const longitude = body?.longitude === null || body?.longitude === "" ? null : Number(body?.longitude);
   const radius = Number(body?.attendance_radius_m);
   const lateAfter = body?.attendance_late_after ? String(body.attendance_late_after) : null;
-  if(lateAfter && !/^([01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?$/.test(lateAfter)) return NextResponse.json({ error: "เวลาเริ่มนับสายไม่ถูกต้อง" }, { status: 400 });
+  if(lateAfter && !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(lateAfter)) return NextResponse.json({ error: "เวลาเริ่มนับสายไม่ถูกต้อง" }, { status: 400 });
   if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(radius) || radius < 50 || radius > 10000) {
     return NextResponse.json({ error: "กรุณาระบุสาขาและรัศมี 50–10,000 เมตร" }, { status: 400 });
   }
