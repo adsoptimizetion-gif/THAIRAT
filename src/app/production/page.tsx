@@ -22,7 +22,7 @@ export default function ProductionWorkPage() {
   const [file, setFile] = useState<File | null>(null);
   const [monthRows, setMonthRows] = useState<any[]>([]);
 
-  const refresh = useCallback(async (branchId = branch) => {
+  const refresh = useCallback(async (branchId: string) => {
     setLoading(true);
     const query = branchId ? "?branch_id=" + encodeURIComponent(branchId) : "";
     const response = await fetch("/api/production-work" + query, { cache: "no-store" });
@@ -32,7 +32,7 @@ export default function ProductionWorkPage() {
       if (!branchId && body.branches?.length) { const next = String(body.selectedBranchId || body.branches[0].id); setBranch(next); const scoped = await fetch("/api/production-work?branch_id=" + next, { cache: "no-store" }); const scopedData = await scoped.json(); if (scoped.ok) setData(scopedData); else setError(scopedData.error || "โหลดข้อมูลสาขาไม่สำเร็จ"); }
     } else setError(body.error || "โหลดข้อมูลไม่สำเร็จ");
     setLoading(false);
-  }, [branch]);
+  }, []);
 
   useEffect(() => { void refresh(""); }, [refresh]);
 
