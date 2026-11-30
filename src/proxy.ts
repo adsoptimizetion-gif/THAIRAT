@@ -6,6 +6,8 @@ function requiredPermission(path: string, method: string) {
   if (path === "/admin") return "employees.manage";
   if (path === "/attendance") return "attendance.view";
   if (path === "/work") return "stations.manage";
+  if (path === "/production") return "jobs.view";
+  if (path === "/api/production-work") return method === "GET" ? "jobs.view" : "stations.manage";
   if (path === "/api/overview") return "dashboard.view";
   if (path === "/api/jobs/import") return "jobs.manage";
   if (path === "/api/jobs") return method === "GET" ? "jobs.view" : "jobs.manage";

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/session";
 
 
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+  const allBranches = session.role === "OWNER" || session.role === "ADMIN";
   try {
     const jobs = await sql`
       SELECT
@@ -28,6 +32,8 @@ export async function GET() {
         COALESCE(SUM(p.qty) FILTER (WHERE p.part_category = 'sub'), 0) AS sub_parts_count
       FROM repair_jobs r
       LEFT JOIN job_part_items p ON p.repair_job_id = r.id
+      WHERE (${allBranches} OR r.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
+        OR r.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
       GROUP BY r.id
       ORDER BY r.id DESC
     `;
@@ -191,11 +197,19 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
   try {
     const body = await req.json();
     const id = Number(body.id);
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
 
+    const [target] = await sql`SELECT branch_id FROM repair_jobs WHERE id=${id}`;
+    if (!target) return NextResponse.json({ error: "ไม่พบใบงาน" }, { status: 404 });
+    if (session.role !== "OWNER" && session.role !== "ADMIN") {
+      const access = await sql`SELECT EXISTS(SELECT 1 FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint AND branch_id=${target.branch_id} UNION ALL SELECT 1 FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint AND branch_id=${target.branch_id}) AS allowed`;
+      if (!access[0]?.allowed) return NextResponse.json({ error: "ไม่มีสิทธิ์เข้าถึงสาขานี้" }, { status: 403 });
+    }
     const [updated] = await sql`
       UPDATE repair_jobs
       SET

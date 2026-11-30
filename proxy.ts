@@ -7,6 +7,8 @@ function requiredPermission(path:string,method:string){
  if(path==="/admin"||path.startsWith("/api/admin/"))return "employees.manage";
  if(path==="/attendance"||path==="/hr"||path.startsWith("/api/hr"))return path==="/attendance"?"attendance.view":"attendance.view";
  if(path==="/work")return "jobs.view";
+ if(path==="/production")return "jobs.view";
+ if(path==="/api/production-work")return method==="GET"?"jobs.view":"stations.manage";
  if(path==="/reports"||path==="/api/analytics")return "analytics.view";
  if(path==="/inventory"||path==="/api/inventory/branch")return method==="GET"?"inventory.view":"inventory.manage";
  if(path==="/api/overview")return "dashboard.view";
