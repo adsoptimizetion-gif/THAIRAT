@@ -1,6 +1,8 @@
 -- Planned part routing: stations can see incoming work before the vehicle arrives.
 ALTER TABLE repair_ops_branches
   ADD COLUMN IF NOT EXISTS attendance_late_after time NOT NULL DEFAULT TIME '09:00';
+ALTER TABLE repair_ops_attendance_events
+  ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS repair_ops_part_station_routes (
   id bigserial PRIMARY KEY,
