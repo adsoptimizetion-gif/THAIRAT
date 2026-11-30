@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/session";
 
 
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+  const allBranches = session.role === "OWNER" || session.role === "ADMIN";
   try {
     const items = await sql`
       SELECT
@@ -22,6 +26,8 @@ export async function GET() {
       FROM job_part_items p
       JOIN repair_jobs r ON r.id = p.repair_job_id
       LEFT JOIN employees e ON e.id = p.assigned_tech_id
+      WHERE (${allBranches} OR r.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
+        OR r.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
       ORDER BY p.id DESC
     `;
 
@@ -38,7 +44,8 @@ export async function GET() {
         COALESCE((SELECT SUM(a.deduction_amount) FROM attendance a WHERE a.employee_id = e.id), 0) AS deduction_total
       FROM employees e
       LEFT JOIN job_part_items p ON p.assigned_tech_id = e.id
-      WHERE e.is_active = TRUE
+      WHERE e.is_active = TRUE AND (${allBranches} OR e.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
+        OR e.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint))
       GROUP BY e.id
       ORDER BY completed_parts_weighted DESC, e.id ASC
     `;
