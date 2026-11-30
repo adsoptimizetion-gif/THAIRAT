@@ -12,6 +12,14 @@ function parseThaiOrSlashDate(val: unknown): string | null {
   }
   const str = String(val).trim();
   if (!str || str === "-") return null;
+  const serial = typeof val === "number" ? val : /^\\d+(\\.\\d+)?$/.test(str) ? Number(str) : null;
+  if (serial !== null) {
+    const excelDate = XLSX.SSF.parse_date_code(serial);
+    if (excelDate) {
+      const year = excelDate.y > 2500 ? excelDate.y - 543 : excelDate.y;
+      return `${year}-${String(excelDate.m).padStart(2, "0")}-${String(excelDate.d).padStart(2, "0")}`;
+    }
+  }
 
   const slashMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
