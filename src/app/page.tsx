@@ -362,7 +362,7 @@ export default function RepairOpsPage() {
             ))}
             {sessionPermissions.includes("attendance.view") && <><a href="/attendance" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">เช็คอินพนักงาน</a><a href="/hr" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">HR / ปฏิทินลา</a></>}
             {sessionPermissions.includes("employees.manage") && <a href="/admin" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">แอดมิน / สิทธิ์ / สาขา</a>}
-            {sessionPermissions.includes("jobs.view") && <a href="/work" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">สายพานสถานี / ชิ้นงาน</a>}
+            {sessionPermissions.includes("jobs.view") && <a href="/production" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">งานช่างรายชิ้น</a>}
             {sessionPermissions.includes("inventory.view") && <a href="/inventory" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">คลังอะไหล่</a>}
             {sessionPermissions.includes("analytics.view") && <a href="/reports" className="block w-full rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">ภาพรวม / รายงาน</a>}
           </nav>
