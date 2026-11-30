@@ -29,7 +29,7 @@ export default function ProductionWorkPage() {
     const body = await response.json();
     if (response.ok) {
       setData(body);
-      if (!branchId && body.selectedBranchId) setBranch(String(body.selectedBranchId));
+      if (!branchId && body.branches?.length) { const next = String(body.selectedBranchId || body.branches[0].id); setBranch(next); if (next !== branchId) { await refresh(next); return; } }
     } else setError(body.error || "โหลดข้อมูลไม่สำเร็จ");
     setLoading(false);
   }, [branch]);
@@ -51,7 +51,6 @@ export default function ProductionWorkPage() {
     return map;
   }, [data.parts]);
   const taskFor = (partId: number, stationId: number) => data.tasks.filter(t => t.job_part_item_id === partId && t.station_id === stationId).sort((a, b) => b.visit_no - a.visit_no)[0];
-  const isManager = false; // server rejects assignment for non-managers; API response remains authoritative
 
   async function mutate(payload: Record<string, unknown>) {
     setSaving(true); setError(""); setNotice("");
