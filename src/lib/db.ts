@@ -1,7 +1,11 @@
+import "server-only";
 import { neon } from "@neondatabase/serverless";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("Missing DATABASE_URL environment variable");
-}
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) throw new Error("DATABASE_URL is missing");
 
-export const sql = neon(process.env.DATABASE_URL);
+export const sql = neon(connectionString);
+
+export function getSql() {
+  return sql;
+}

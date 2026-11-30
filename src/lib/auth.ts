@@ -1,5 +1,5 @@
 import "server-only";
-import { SignJWT, jwtVerify } from "jose";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 
@@ -19,15 +19,28 @@ const COOKIE_NAME = "repairops_session";
 const sessionKey = () => {
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must be at least 32 characters");
-  return new TextEncoder().encode(secret);
+  return secret;
 };
 
 export async function issueSession(employeeId: string) {
-  return new SignJWT({ employeeId })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("12h")
-    .sign(sessionKey());
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({ employeeId, iat: now, exp: now + 12 * 60 * 60 })).toString("base64url");
+  const signature = createHmac("sha256", sessionKey()).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function verifySession(token: string) {
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra) return null;
+  const expected = createHmac("sha256", sessionKey()).update(payload).digest();
+  let received: Buffer;
+  try { received = Buffer.from(signature, "base64url"); } catch { return null; }
+  if (received.length !== expected.length || !timingSafeEqual(received, expected)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { employeeId?: unknown; exp?: unknown };
+    if (typeof data.exp !== "number" || data.exp <= Math.floor(Date.now() / 1000)) return null;
+    return data;
+  } catch { return null; }
 }
 
 export function setSessionCookie(response: NextResponse, token: string) {
@@ -48,8 +61,8 @@ export async function getUser(request: NextRequest): Promise<OpsUser | null> {
   const token = request.cookies.get(COOKIE_NAME)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, sessionKey());
-    const employeeId = String(payload.employeeId || "");
+    const payload = verifySession(token);
+    const employeeId = String(payload?.employeeId || "");
     if (!/^\d+$/.test(employeeId)) return null;
     const sql = getSql();
     const rows = await sql`SELECT e.employee_id::text AS employee_id,e.employee_code,e.employee_name,e.employee_role,e.branch_name,ua.role FROM rizenicemployeemaster e JOIN repair_ops_user_access ua ON ua.employee_id=e.employee_id WHERE e.employee_id=${employeeId} AND e.is_active=TRUE AND ua.is_active=TRUE LIMIT 1`;
