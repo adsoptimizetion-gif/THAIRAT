@@ -84,6 +84,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+  const allBranches = session.role === "OWNER" || session.role === "ADMIN";
   try {
     const body = await req.json();
     const id = Number(body.id);
@@ -112,10 +115,13 @@ export async function PATCH(req: NextRequest) {
           ELSE assigned_tech_id
         END,
         split_weight = COALESCE(${splitWeight ?? null}, split_weight)
-      WHERE id = ${id}
+      WHERE id = ${id} AND EXISTS(SELECT 1 FROM repair_jobs r WHERE r.id=job_part_items.repair_job_id AND (
+        ${allBranches} OR r.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
+        OR r.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint)))
       RETURNING *
     `;
 
+    if (!updated) return NextResponse.json({ error: "ไม่พบชิ้นงานในสาขาที่คุณเข้าถึงได้" }, { status: 404 });
     return NextResponse.json({ item: updated });
   } catch (err) {
     console.error("PATCH /api/parts error:", err);
