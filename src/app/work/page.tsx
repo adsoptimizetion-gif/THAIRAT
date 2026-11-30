@@ -56,7 +56,7 @@ export default function WorkBoardPage(){
       <details className="mt-2"><summary className="cursor-pointer text-xs text-slate-600">ประวัติรถ ({hist.length})</summary>{hist.map((e,i)=><p key={i} className="text-xs text-slate-500">{new Date(e.created_at).toLocaleString("th-TH")} · {e.event_type} · {e.from_station||"เริ่ม"} → {e.to_station||"จบ"} {e.note||""}</p>)}</details><Chat id={j.id}/>
      </article>;
     })}{!jobs.length&&<p className="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-500">ไม่มีรถอยู่สถานีนี้</p>}</div>
-   </section>;
-  })}</div>}
+    </div>}</section>;
+  })}</div>
  </div></main>;
 }
