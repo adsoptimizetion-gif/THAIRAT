@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
         JOIN job_part_items p ON p.id=t.job_part_item_id
         JOIN employees e ON e.id=a.employee_id
         JOIN repair_jobs j ON j.id=t.repair_job_id
-        WHERE t.status='DONE' AND t.completed_at::date BETWEEN ${from}::date AND ${to}::date
+        WHERE t.status='DONE' AND (t.completed_at AT TIME ZONE 'Asia/Bangkok')::date BETWEEN ${from}::date AND ${to}::date
           AND (${branchId}::bigint IS NULL OR t.branch_id=${branchId})
           AND (${session.role === "OWNER" || session.role === "ADMIN"}
             OR t.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
