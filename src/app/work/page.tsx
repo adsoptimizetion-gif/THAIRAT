@@ -29,14 +29,16 @@ export default function WorkBoardPage(){
   <div className="flex gap-3 overflow-x-auto pb-3">{groups.map(({s,jobs})=>{
    const blocked=jobs.filter(j=>j.vehicle_status==="BLOCKED").length,active=jobs.length-blocked,pct=jobs.length?active/jobs.length*100:0;
    const tasksCount=jobs.reduce((n,j)=>n+d.tasks.filter(t=>t.repair_job_id===j.id).length,0);
-   return <section key={s.id} className="w-[330px] shrink-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-    <div className="mb-3 flex items-center justify-between"><div><h2 className="font-bold">{s.station_name}</h2><p className="text-xs text-slate-500">{jobs.length} คัน · {tasksCount} ชิ้นงาน</p></div><div title="สัดส่วนรถปกติ/พักซ่อม" className="h-11 w-11 rounded-full" style={{background:jobs.length?"conic-gradient(#10b981 0 "+pct+"%, #f59e0b "+pct+"% 100%)":"#e2e8f0"}}/></div>
-    <div className="space-y-3">{jobs.map(j=>{
+   return <section key={s.id} className="w-[285px] shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+    <div className="mb-2 flex items-center justify-between"><div><h2 className="font-bold">{s.station_name}</h2><p className="text-xs text-slate-500">{jobs.length} คัน · {tasksCount} ชิ้นงาน</p></div><div className="flex items-center gap-2"><div title="สัดส่วนรถปกติ/พักซ่อม" className="h-8 w-8 rounded-full" style={{background:jobs.length?"conic-gradient(#10b981 0 "+pct+"%, #f59e0b "+pct+"% 100%)":"#e2e8f0"}}/><button className="rounded border px-2 py-1 text-xs" onClick={()=>setCollapsed({...collapsed,[s.id]:!collapsed[s.id]})}>{collapsed[s.id]?"คลี่":"พับ"}</button></div></div>
+    {d.plannedRoutes.some(r=>r.station_id===s.id&&r.status==="PLANNED")&&<details className="mb-2 rounded-lg border border-blue-100 bg-blue-50 p-2"><summary className="cursor-pointer text-xs font-semibold text-blue-900">กำลังเข้าคิว ({d.plannedRoutes.filter(r=>r.station_id===s.id&&r.status==="PLANNED").length} ชิ้น · รถยังอยู่สถานีก่อนหน้า)</summary><div className="mt-1 space-y-1">{d.plannedRoutes.filter(r=>r.station_id===s.id&&r.status==="PLANNED").map((r,i)=><p key={i} className="text-xs text-blue-800">{r.license_plate} · {r.part_name} ×{r.qty} · {r.job_no}</p>)}</div></details>}
+    {!collapsed[s.id]&&<div className="space-y-2">{jobs.map(j=>{
      const ts=d.tasks.filter(t=>t.repair_job_id===j.id),resolved=ts.filter(t=>["DONE","CANCELLED"].includes(t.status)).length;
      const canMove=ts.length===j.parts.length&&ts.every(t=>["DONE","CANCELLED"].includes(t.status));
      const next=d.stations.find(n=>n.sort_order>s.sort_order),hist=d.vehicleEvents.filter(e=>e.repair_job_id===j.id);
-     return <article key={j.id} className="rounded-lg border border-slate-200 p-3">
+     return <article id={"job-"+j.id} key={j.id} className="rounded-lg border border-slate-200 p-2">
       <div className="flex items-start justify-between"><div><p className="font-semibold">{j.license_plate}</p><p className="text-xs text-slate-500">{j.job_no} · {[j.brand,j.model].filter(Boolean).join(" ")}</p></div><span className="rounded-full bg-slate-100 px-2 py-1 text-xs">{j.target_date||"ไม่กำหนด"}</span></div>
+      <details className="mt-2 rounded bg-slate-50 p-2"><summary className="cursor-pointer text-xs font-semibold text-slate-700">แผนสถานีรายชิ้น</summary><div className="mt-2 space-y-2">{j.parts.map(p=><div key={p.id} className="rounded bg-white p-2"><p className="text-xs font-semibold">{p.part_name}</p><div className="mt-1 flex flex-wrap gap-2">{d.stations.filter(n=>n.sort_order>j.current_sort_order&&n.station_code!=="DELIVERY").map(n=><label key={n.id} className="flex items-center gap-1 text-[11px]"><input type="checkbox" checked={routeChoice(j,p).includes(n.id)} onChange={e=>setRouteDraft({...routeDraft,[j.id]:{...(routeDraft[j.id]||{}),[p.id]:e.target.checked?[...routeChoice(j,p),n.id]:routeChoice(j,p).filter(id=>id!==n.id)}})}/>{n.station_name}</label>)}</div></div>)}<button disabled={busy} onClick={()=>void saveRoute(j)} className="mt-2 rounded bg-indigo-700 px-2 py-1 text-xs text-white disabled:opacity-40">บันทึกเส้นทางทั้งหมด</button></div></details>
       <div className="mt-2 rounded bg-blue-50 px-2 py-1 text-xs text-blue-800">รถอยู่: {j.current_station} · เสร็จ {resolved}/{j.parts.length} ชิ้น</div>
       {j.vehicle_status==="BLOCKED"&&<p className="mt-1 text-xs text-amber-700">พักรถ: {j.vehicle_note}</p>}
       <div className="mt-2 space-y-2">{j.parts.map(p=>{const t=partTask(j.id,p.id);if(!t)return <p key={p.id} className="rounded bg-rose-50 p-2 text-xs text-rose-700">{p.part_name} · ไม่มีงานสถานี</p>;const x=draft(t.id);return <div key={p.id} className="rounded-md bg-slate-50 p-2">
@@ -53,6 +55,6 @@ export default function WorkBoardPage(){
      </article>;
     })}{!jobs.length&&<p className="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-500">ไม่มีรถอยู่สถานีนี้</p>}</div>
    </section>;
-  })}</div>
+  })}</div>}
  </div></main>;
 }
