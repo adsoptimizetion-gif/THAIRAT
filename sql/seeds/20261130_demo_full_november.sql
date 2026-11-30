@@ -44,7 +44,7 @@ new_jobs AS (
 ),
 new_parts AS (
   INSERT INTO job_part_items(repair_job_id,part_category,part_name,qty,part_status)
-  SELECT j.id,'BODY',v.part_name,1,
+  SELECT j.id,CASE WHEN v.part_no=1 THEN 'main' ELSE 'sub' END,v.part_name,1,
     CASE WHEN j.job_status='DELIVERED' OR j.job_status='ซ่อมเสร็จ รอส่งมอบ' THEN 'done'
          WHEN v.part_no=1 AND MOD(EXTRACT(DAY FROM j.check_in_date)::int,2)=0 THEN 'done'
          ELSE 'pending' END
