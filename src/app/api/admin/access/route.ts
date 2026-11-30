@@ -36,7 +36,7 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const employeeId = String(body.employee_id ?? "");
     const role = String(body.role ?? "");
-    const branches = Array.isArray(body.branches) ? [...new Set(body.branches.map((v: unknown) => String(v).trim()).filter(Boolean))] : [];
+    const branches: string[] = Array.isArray(body.branches) ? [...new Set<string>((body.branches as unknown[]).map((v) => String(v).trim()).filter(Boolean))] : [];
     const permissions = Array.isArray(body.permissions) ? [...new Set(body.permissions.map((v: unknown) => String(v).trim()).filter((v: string) => modules.includes(v as (typeof modules)[number])))] : [];
     if (!/^\d+$/.test(employeeId) || !roles.includes(role as (typeof roles)[number]) || branches.length === 0) return NextResponse.json({ error: "เลือกพนักงาน บทบาท และอย่างน้อยหนึ่งสาขา" }, { status: 400 });
     const sql = getSql();
