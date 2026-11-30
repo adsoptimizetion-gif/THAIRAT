@@ -134,7 +134,7 @@ export async function POST(req: NextRequest) {
         `;
         updatedRows++;
       } else {
-        const jobNo = `IMP-${Date.now().toString().slice(-6)}-${seqNo ?? insertedRows + 1}`;
+        const jobNo = `IMP-${batch.id}-${seqNo ?? insertedRows + 1}`;
         const [inserted] = await sql`
           INSERT INTO repair_jobs (
             job_no, import_batch_id, seq_no, branch_id, license_plate, brand, model, color,
