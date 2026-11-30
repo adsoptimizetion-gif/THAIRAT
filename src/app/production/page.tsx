@@ -21,6 +21,7 @@ export default function ProductionWorkPage() {
   const [notice, setNotice] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [monthRows, setMonthRows] = useState<any[]>([]);
+  const [performancePeriod, setPerformancePeriod] = useState<"day" | "month">("month");
 
   const refresh = useCallback(async (branchId: string) => {
     setLoading(true);
@@ -38,12 +39,11 @@ export default function ProductionWorkPage() {
 
   useEffect(() => {
     if (!branch) return;
-    const now = new Date();
-    const from = new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-CA");
-    const to = new Date().toLocaleDateString("en-CA");
-    fetch("/api/analytics?period=month&from=" + from + "&to=" + to + "&branch_id=" + branch, { cache: "no-store" })
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const from = performancePeriod === "day" ? today : today.slice(0, 7) + "-01";
+    fetch("/api/analytics?period=" + performancePeriod + "&from=" + from + "&to=" + today + "&branch_id=" + branch, { cache: "no-store" })
       .then(r => r.ok ? r.json() : null).then(v => setMonthRows(v?.employees || [])).catch(() => setMonthRows([]));
-  }, [branch]);
+  }, [branch, performancePeriod]);
 
   const jobParts = useMemo(() => {
     const map = new Map<number, Part[]>();
@@ -99,8 +99,8 @@ export default function ProductionWorkPage() {
       </section>
 
       <section className="rounded-xl border bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">ผลงานช่างเดือนนี้</h2><p className="text-xs text-slate-500">นับรถแบบไม่ซ้ำ และนับเครดิตจำนวนชิ้นตามสัดส่วนผู้รับผิดชอบที่ปิดงาน</p></div><span className="text-sm text-slate-600">{new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeric" }).format(new Date())}</span></div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{monthRows.map((person: any) => <div key={person.employee_id} className="rounded-lg bg-slate-50 p-3"><b>{person.full_name}</b><p className="text-sm">ร่วมซ่อม {Number(person.cars_contributed)} คัน</p><p className="text-sm">ผลงาน {Number(person.completed_piece_credit).toLocaleString("th-TH")} ชิ้น</p></div>)}{!monthRows.length && <p className="text-sm text-slate-500">ยังไม่มีผลงานปิดในเดือนนี้</p>}</div>
+        <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">ผลงานช่าง{performancePeriod === "day" ? "วันนี้" : "เดือนนี้"}</h2><p className="text-xs text-slate-500">นับรถแบบไม่ซ้ำ และนับเครดิตจำนวนชิ้นตามสัดส่วนผู้รับผิดชอบที่ปิดงาน</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => setPerformancePeriod("day")} className={performancePeriod === "day" ? "rounded-lg bg-blue-700 px-3 py-2 text-sm text-white" : "rounded-lg border bg-white px-3 py-2 text-sm"}>วันนี้</button><button type="button" onClick={() => setPerformancePeriod("month")} className={performancePeriod === "month" ? "rounded-lg bg-blue-700 px-3 py-2 text-sm text-white" : "rounded-lg border bg-white px-3 py-2 text-sm"}>เดือนนี้</button><span className="text-sm text-slate-600">{performancePeriod === "day" ? new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(new Date()) : new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeric", timeZone: "Asia/Bangkok" }).format(new Date())}</span></div></div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{monthRows.map((person: any) => <div key={person.employee_id} className="rounded-lg bg-slate-50 p-3"><b>{person.full_name}</b><p className="text-sm">ร่วมซ่อม {Number(person.cars_contributed)} คัน</p><p className="text-sm">ผลงาน {Number(person.completed_piece_credit).toLocaleString("th-TH")} ชิ้น</p></div>)}{!monthRows.length && <p className="text-sm text-slate-500">ยังไม่มีผลงานปิดในช่วงนี้</p>}</div>
       </section>
 
       {loading ? <p className="rounded-xl border bg-white p-8 text-center">กำลังโหลด…</p> : <section className="space-y-3">
