@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { sql } from "@/lib/db";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/session";
 
 
 
@@ -40,7 +41,17 @@ function splitParts(raw: unknown): string[] {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+    if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
     const formData = await req.formData();
+    const branchId = Number(formData.get("branch_id"));
+    if (!Number.isInteger(branchId) || branchId < 1) return NextResponse.json({ error: "กรุณาเลือกสาขาก่อนนำเข้า" }, { status: 400 });
+    const allowed = await sql`SELECT id FROM repair_ops_branches b WHERE b.id=${branchId} AND b.is_active=TRUE AND (
+      ${session.role === "OWNER" || session.role === "ADMIN"}
+      OR b.id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${session.userId}::bigint)
+      OR b.id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${session.userId}::bigint)
+    )`;
+    if (!allowed.length) return NextResponse.json({ error: "ไม่มีสิทธิ์นำเข้าข้อมูลสาขานี้" }, { status: 403 });
     const file = formData.get("file");
 
     if (!file || !(file instanceof File)) {
@@ -91,7 +102,7 @@ export async function POST(req: NextRequest) {
 
       const existing = await sql`
         SELECT id FROM repair_jobs
-        WHERE license_plate = ${licensePlate}
+        WHERE license_plate = ${licensePlate} AND branch_id = ${branchId}
           AND (${checkInDate}::date IS NULL OR check_in_date = ${checkInDate}::date)
         LIMIT 1
       `;
@@ -104,6 +115,7 @@ export async function POST(req: NextRequest) {
           UPDATE repair_jobs
           SET
             import_batch_id = ${batch.id},
+            branch_id = ${branchId},
             seq_no = COALESCE(${seqNo}, seq_no),
             brand = COALESCE(${brand}, brand),
             model = COALESCE(${model}, model),
@@ -125,13 +137,13 @@ export async function POST(req: NextRequest) {
         const jobNo = `IMP-${Date.now().toString().slice(-6)}-${seqNo ?? insertedRows + 1}`;
         const [inserted] = await sql`
           INSERT INTO repair_jobs (
-            job_no, import_batch_id, seq_no, license_plate, brand, model, color,
+            job_no, import_batch_id, seq_no, branch_id, license_plate, brand, model, color,
             vin_or_engine_no, co_assignee_text, check_in_date, target_date,
             completed_date, delivered_date, station_progress, job_status,
             forward_department, remarks
           )
           VALUES (
-            ${jobNo}, ${batch.id}, ${seqNo}, ${licensePlate}, ${brand}, ${model}, ${color},
+            ${jobNo}, ${batch.id}, ${seqNo}, ${branchId}, ${licensePlate}, ${brand}, ${model}, ${color},
             ${vinOrEngineNo}, ${coAssigneeText}, ${checkInDate}::date, ${targetDate}::date,
             ${completedDate}::date, ${deliveredDate}::date, ${stationProgress}, ${jobStatus},
             ${forwardDepartment}, ${remarks}
