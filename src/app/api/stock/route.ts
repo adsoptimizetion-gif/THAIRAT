@@ -1,0 +1,196 @@
+import { NextRequest, NextResponse } from "next/server";
+import { sql } from "@/lib/db";
+
+export async function GET(req: NextRequest) {
+  try {
+    const branchParam = req.nextUrl.searchParams.get("branch_id") || "ALL";
+    const branchFilter = branchParam !== "ALL" ? Number(branchParam) : null;
+
+    const items = await sql`
+      SELECT
+        bs.id AS branch_stock_id,
+        bs.branch_id,
+        b.branch_name,
+        i.id AS inventory_item_id,
+        i.part_code,
+        i.part_name,
+        i.unit,
+        i.unit_price,
+        bs.stock_qty,
+        bs.min_stock_qty
+      FROM branch_stocks bs
+      JOIN inventory_items i ON i.id = bs.inventory_item_id
+      JOIN branches b ON b.id = bs.branch_id
+      WHERE (${branchFilter}::int IS NULL OR bs.branch_id = ${branchFilter})
+      ORDER BY i.part_code ASC, bs.branch_id ASC
+    `;
+
+    const transactions = await sql`
+      SELECT
+        t.id,
+        t.tx_date::text,
+        t.tx_type,
+        t.qty,
+        t.note,
+        b.branch_name,
+        tb.branch_name AS target_branch_name,
+        i.part_code,
+        i.part_name,
+        i.unit,
+        j.license_plate,
+        j.erp_job_id,
+        u.full_name AS user_name
+      FROM stock_transactions t
+      JOIN inventory_items i ON i.id = t.inventory_item_id
+      JOIN branches b ON b.id = t.branch_id
+      LEFT JOIN branches tb ON tb.id = t.target_branch_id
+      LEFT JOIN repair_jobs j ON j.id = t.repair_job_id
+      LEFT JOIN users u ON u.id = t.user_id
+      WHERE (${branchFilter}::int IS NULL OR t.branch_id = ${branchFilter} OR t.target_branch_id = ${branchFilter})
+      ORDER BY t.tx_date DESC, t.id DESC
+      LIMIT 40
+    `;
+
+    const activeJobs = await sql`
+      SELECT id, erp_job_id, license_plate, brand, model
+      FROM repair_jobs
+      WHERE delivered_date IS NULL
+        AND (${branchFilter}::int IS NULL OR branch_id = ${branchFilter})
+      ORDER BY id DESC
+    `;
+
+    return NextResponse.json({
+      items: items.map((r) => ({
+        ...r,
+        stock_qty: Number(r.stock_qty || 0),
+        min_stock_qty: Number(r.min_stock_qty || 0),
+        unit_price: Number(r.unit_price || 0),
+      })),
+      transactions: transactions.map((t) => ({
+        ...t,
+        qty: Number(t.qty || 0),
+      })),
+      activeJobs,
+    });
+  } catch (err) {
+    console.error("GET /api/stock error:", err);
+    return NextResponse.json({ error: "โหลดข้อมูลสต๊อกไม่สำเร็จ" }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+
+    // 1. เพิ่มรายการสินค้าใหม่เข้าคลังสาขา
+    if (body.action === "create_item") {
+      const partCode = String(body.part_code || "").trim().toUpperCase();
+      const partName = String(body.part_name || "").trim();
+      const unit = String(body.unit || "ชิ้น").trim();
+      const unitPrice = Number(body.unit_price || 0);
+      const stockQty = Number(body.stock_qty || 0);
+      const minStockQty = Number(body.min_stock_qty || 5);
+
+      let branchId = body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null;
+      if (!branchId) {
+        const [hq] = await sql`SELECT id FROM branches ORDER BY id ASC LIMIT 1`;
+        branchId = Number(hq?.id || 1);
+      }
+
+      if (!partCode || !partName) {
+        return NextResponse.json({ error: "กรุณากรอกรหัสและชื่อรายการอะไหล่" }, { status: 400 });
+      }
+
+      const [item] = await sql`
+        INSERT INTO inventory_items (part_code, part_name, unit, unit_price)
+        VALUES (${partCode}, ${partName}, ${unit}, ${unitPrice})
+        ON CONFLICT (part_code) DO UPDATE SET
+          part_name = EXCLUDED.part_name,
+          unit = EXCLUDED.unit,
+          unit_price = EXCLUDED.unit_price
+        RETURNING id
+      `;
+
+      await sql`
+        INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
+        VALUES (${branchId}, ${item.id}, ${stockQty}, ${minStockQty})
+        ON CONFLICT (branch_id, inventory_item_id) DO UPDATE SET
+          stock_qty = branch_stocks.stock_qty + EXCLUDED.stock_qty,
+          min_stock_qty = EXCLUDED.min_stock_qty,
+          updated_at = NOW()
+      `;
+
+      return NextResponse.json({ success: true });
+    }
+
+    // 2. ทำรายการเคลื่อนไหวสต๊อก (รับเข้า / เบิกออก / คืนของ / โอนย้ายสาขา)
+    const txType = ["in", "out", "return", "transfer"].includes(body.tx_type)
+      ? body.tx_type
+      : "out";
+    const inventoryItemId = Number(body.inventory_item_id);
+    const branchId = Number(body.branch_id);
+    const targetBranchId = body.target_branch_id ? Number(body.target_branch_id) : null;
+    const qty = Number(body.qty || 0);
+    const repairJobId = body.repair_job_id ? Number(body.repair_job_id) : null;
+    const userId = body.user_id ? Number(body.user_id) : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!inventoryItemId || !branchId || qty <= 0) {
+      return NextResponse.json({ error: "กรุณาเลือกอะไหล่ สาขา และจำนวนที่ถูกต้อง" }, { status: 400 });
+    }
+
+    if (txType === "out" || txType === "transfer") {
+      const [cur] = await sql`
+        SELECT stock_qty FROM branch_stocks
+        WHERE branch_id = ${branchId} AND inventory_item_id = ${inventoryItemId}
+        LIMIT 1
+      `;
+      const currentQty = Number(cur?.stock_qty || 0);
+      if (currentQty < qty) {
+        return NextResponse.json(
+          { error: `ยอดคงเหลือในสาขาไม่เพียงพอ (เหลือ ${currentQty})` },
+          { status: 400 }
+        );
+      }
+
+      await sql`
+        UPDATE branch_stocks
+        SET stock_qty = stock_qty - ${qty}, updated_at = NOW()
+        WHERE branch_id = ${branchId} AND inventory_item_id = ${inventoryItemId}
+      `;
+
+      if (txType === "transfer" && targetBranchId) {
+        await sql`
+          INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
+          VALUES (${targetBranchId}, ${inventoryItemId}, ${qty}, 0)
+          ON CONFLICT (branch_id, inventory_item_id) DO UPDATE SET
+            stock_qty = branch_stocks.stock_qty + ${qty},
+            updated_at = NOW()
+        `;
+      }
+    } else {
+      // รับของเข้า (in) หรือ คืนอะไหล่เข้าคลัง (return)
+      await sql`
+        INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
+        VALUES (${branchId}, ${inventoryItemId}, ${qty}, 0)
+        ON CONFLICT (branch_id, inventory_item_id) DO UPDATE SET
+          stock_qty = branch_stocks.stock_qty + ${qty},
+          updated_at = NOW()
+      `;
+    }
+
+    await sql`
+      INSERT INTO stock_transactions (
+        branch_id, target_branch_id, inventory_item_id, tx_type, qty, repair_job_id, user_id, note
+      )
+      VALUES (
+        ${branchId}, ${targetBranchId}, ${inventoryItemId}, ${txType}, ${qty}, ${repairJobId}, ${userId}, ${note}
+      )
+    `;
+
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error("POST /api/stock error:", err);
+    return NextResponse.json({ error: "บันทึกรายการสต๊อกไม่สำเร็จ" }, { status: 500 });
+  }
+}

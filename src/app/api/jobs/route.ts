@@ -1,216 +1,406 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getBangkokDate } from "@/lib/helpers";
 
-
-
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const jobs = await sql`
+    const sp = req.nextUrl.searchParams;
+    const branchParam = sp.get("branch_id") || "ALL";
+    const startDate = sp.get("start_date") || "";
+    const endDate = sp.get("end_date") || "";
+    const today = getBangkokDate();
+
+    const branchFilter = branchParam !== "ALL" ? Number(branchParam) : null;
+
+    const jobsRows = await sql`
       SELECT
-        r.id,
-        r.job_no,
-        r.seq_no,
-        r.license_plate,
-        r.brand,
-        r.model,
-        r.color,
-        r.vin_or_engine_no,
-        r.co_assignee_text,
-        r.check_in_date::text,
-        r.target_date::text,
-        r.completed_date::text,
-        r.delivered_date::text,
-        r.station_progress,
-        r.job_status,
-        r.forward_department,
-        r.remarks,
-        COALESCE(SUM(p.qty) FILTER (WHERE p.part_category = 'main'), 0) AS main_parts_count,
-        COALESCE(SUM(p.qty) FILTER (WHERE p.part_category = 'sub'), 0) AS sub_parts_count
-      FROM repair_jobs r
-      LEFT JOIN job_part_items p ON p.repair_job_id = r.id
-      GROUP BY r.id
-      ORDER BY r.id DESC
+        j.id,
+        j.erp_job_id,
+        j.branch_id,
+        b.branch_name,
+        j.license_plate,
+        j.brand,
+        j.model,
+        j.color,
+        j.vin_no,
+        j.sa_name,
+        j.check_in_date::text,
+        j.target_finish_date::text,
+        j.actual_finish_date::text,
+        j.delivered_date::text,
+        j.current_station,
+        j.job_status,
+        j.remarks
+      FROM repair_jobs j
+      LEFT JOIN branches b ON b.id = j.branch_id
+      WHERE (${branchFilter}::int IS NULL OR j.branch_id = ${branchFilter})
+      ORDER BY j.id DESC
     `;
 
-    return NextResponse.json({
-      jobs: jobs.map((j) => ({
+    const partsRows = await sql`
+      SELECT
+        p.id,
+        p.repair_job_id,
+        p.station_code,
+        p.part_category,
+        p.part_name,
+        p.qty,
+        p.assigned_user_id,
+        u.full_name AS assigned_user_name,
+        p.share_weight,
+        p.part_status,
+        p.is_rework,
+        p.work_date::text
+      FROM job_station_parts p
+      JOIN repair_jobs j ON j.id = p.repair_job_id
+      LEFT JOIN users u ON u.id = p.assigned_user_id
+      WHERE (${branchFilter}::int IS NULL OR j.branch_id = ${branchFilter})
+      ORDER BY p.id ASC
+    `;
+
+    const partsByJob = new Map<number, Record<string, unknown>[]>();
+    for (const p of partsRows) {
+      const jId = Number(p.repair_job_id);
+      const list = partsByJob.get(jId) || [];
+      list.push({
+        ...p,
+        qty: Number(p.qty || 1),
+        share_weight: Number(p.share_weight || 1),
+      });
+      partsByJob.set(jId, list);
+    }
+
+    const jobs = jobsRows.map((j) => {
+      const parts = partsByJob.get(Number(j.id)) || [];
+      const statusStr = String(j.job_status || "");
+      const isDelivered =
+        Boolean(j.delivered_date) ||
+        statusStr.includes("ส่งมอบแล้ว") ||
+        statusStr === "12.ส่งมอบ";
+
+      const hasManagedPart = parts.some(
+        (p) =>
+          p.assigned_user_id !== null ||
+          (p.station_code && p.station_code !== "ส่งจ๊อบ")
+      );
+      const isManaged =
+        isDelivered ||
+        (j.current_station && j.current_station !== "ส่งจ๊อบ") ||
+        hasManagedPart;
+
+      return {
         ...j,
-        main_parts_count: Number(j.main_parts_count ?? 0),
-        sub_parts_count: Number(j.sub_parts_count ?? 0),
-      })),
+        is_managed: Boolean(isManaged),
+        is_delivered: isDelivered,
+        parts,
+      };
     });
+
+    // รายชื่อช่าง/พนักงานสำหรับเลือกผูกงาน
+    const technicians = await sql`
+      SELECT u.id, u.employee_code, u.full_name, u.department, u.branch_id, b.branch_name
+      FROM users u
+      LEFT JOIN branches b ON b.id = u.branch_id
+      WHERE u.is_active = TRUE
+        AND (${branchFilter}::int IS NULL OR u.branch_id = ${branchFilter})
+      ORDER BY u.id ASC
+    `;
+
+    // สรุปผลงานและประวัติการทำงานรายบุคคลสำหรับหน้า Dashboard
+    const staffRows = await sql`
+      SELECT
+        u.id,
+        u.employee_code,
+        u.full_name,
+        u.department,
+        b.branch_name,
+        td.status AS today_status,
+        td.check_in_at::text AS today_check_in,
+        COUNT(DISTINCT att.id) FILTER (WHERE att.status IN ('present', 'late')) AS days_present,
+        COUNT(DISTINCT att.id) FILTER (WHERE att.status = 'late') AS days_late,
+        COUNT(DISTINCT att.id) FILTER (WHERE att.status = 'leave') AS days_leave
+      FROM users u
+      LEFT JOIN branches b ON b.id = u.branch_id
+      LEFT JOIN attendance td ON td.user_id = u.id AND td.work_date = ${today}::date
+      LEFT JOIN attendance att ON att.user_id = u.id
+        AND (${startDate} = '' OR att.work_date >= NULLIF(${startDate}, '')::date)
+        AND (${endDate} = '' OR att.work_date <= NULLIF(${endDate}, '')::date)
+      WHERE u.is_active = TRUE
+        AND (${branchFilter}::int IS NULL OR u.branch_id = ${branchFilter})
+      GROUP BY u.id, b.branch_name, td.status, td.check_in_at
+      ORDER BY u.id ASC
+    `;
+
+    const allAssignedParts = await sql`
+      SELECT
+        p.id,
+        p.assigned_user_id,
+        p.part_name,
+        p.station_code,
+        p.share_weight,
+        p.part_status,
+        p.is_rework,
+        COALESCE(p.work_date::text, j.check_in_date::text, ${today}) AS work_date,
+        j.license_plate
+      FROM job_station_parts p
+      JOIN repair_jobs j ON j.id = p.repair_job_id
+      WHERE p.assigned_user_id IS NOT NULL
+        AND (${branchFilter}::int IS NULL OR j.branch_id = ${branchFilter})
+      ORDER BY p.id DESC
+    `;
+
+    const staffPerformance = staffRows.map((s) => {
+      const uId = Number(s.id);
+      const userParts = allAssignedParts.filter((p) => {
+        if (Number(p.assigned_user_id) !== uId) return false;
+        if (startDate && String(p.work_date) < startDate) return false;
+        if (endDate && String(p.work_date) > endDate) return false;
+        return true;
+      });
+
+      const activeParts = allAssignedParts.filter(
+        (p) =>
+          Number(p.assigned_user_id) === uId &&
+          (p.part_status === "pending" || p.part_status === "in_progress")
+      ).length;
+
+      const completedWeighted = userParts
+        .filter((p) => p.part_status === "completed")
+        .reduce((acc, cur) => acc + Number(cur.share_weight || 1), 0);
+
+      const reworkCount = userParts.filter(
+        (p) => p.part_status === "rework" || p.is_rework
+      ).length;
+
+      return {
+        id: uId,
+        employee_code: s.employee_code,
+        full_name: s.full_name,
+        department: s.department,
+        branch_name: s.branch_name || "สำนักงานใหญ่",
+        today_status: s.today_status || "absent",
+        check_in_time: s.today_check_in || null,
+        days_present: Number(s.days_present || 0),
+        days_late: Number(s.days_late || 0),
+        days_leave: Number(s.days_leave || 0),
+        active_parts: activeParts,
+        completed_parts_weighted: Number(completedWeighted.toFixed(2)),
+        rework_count: reworkCount,
+        history: userParts.map((p) => ({
+          id: p.id,
+          date: p.work_date,
+          license_plate: p.license_plate,
+          part_name: p.part_name,
+          station: p.station_code,
+          weight: Number(p.share_weight || 1),
+          status: p.part_status,
+        })),
+      };
+    });
+
+    return NextResponse.json({ jobs, technicians, staffPerformance });
   } catch (err) {
     console.error("GET /api/jobs error:", err);
-    return NextResponse.json({ error: "Failed to load repair jobs" }, { status: 500 });
+    return NextResponse.json({ error: "โหลดข้อมูลงานซ่อมไม่สำเร็จ" }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const today = getBangkokDate();
 
-    if (body.action === "auto_dispatch") {
-      const workDate = body.work_date || new Date().toISOString().slice(0, 10);
+    // 1. เปิดใบงานรับรถเข้าใหม่แบบกรอกมือ
+    if (body.action === "create_job") {
+      const licensePlate = String(body.license_plate || "").trim();
+      if (!licensePlate) {
+        return NextResponse.json({ error: "กรุณาระบุทะเบียนรถ" }, { status: 400 });
+      }
 
-      const availableTechs = await sql`
-        SELECT
-          e.id,
-          e.full_name,
-          e.department,
-          COALESCE(active_load.cnt, 0) AS active_workload
-        FROM employees e
-        JOIN attendance a ON a.employee_id = e.id AND a.work_date = ${workDate}::date
-        LEFT JOIN (
-          SELECT assigned_tech_id, COUNT(*) AS cnt
-          FROM job_part_items
-          WHERE part_status IN ('pending', 'in_progress') AND assigned_tech_id IS NOT NULL
-          GROUP BY assigned_tech_id
-        ) active_load ON active_load.assigned_tech_id = e.id
-        WHERE e.is_active = TRUE
-          AND e.role = 'technician'
-          AND a.status = 'present'
-        ORDER BY active_load.cnt ASC NULLS FIRST, e.id ASC
+      let branchId = body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null;
+      if (!branchId) {
+        const [firstBranch] = await sql`SELECT id FROM branches ORDER BY id ASC LIMIT 1`;
+        branchId = Number(firstBranch?.id || 1);
+      }
+
+      const erpJobId =
+        String(body.erp_job_id || "").trim() ||
+        `JOB-${Date.now().toString().slice(-6)}`;
+
+      const [created] = await sql`
+        INSERT INTO repair_jobs (
+          erp_job_id, branch_id, license_plate, brand, model, color,
+          vin_no, sa_name, check_in_date, target_finish_date,
+          current_station, job_status, remarks
+        )
+        VALUES (
+          ${erpJobId},
+          ${branchId},
+          ${licensePlate},
+          ${body.brand || null},
+          ${body.model || null},
+          ${body.color || null},
+          ${body.vin_no || null},
+          ${body.sa_name || null},
+          ${body.check_in_date || today}::date,
+          ${body.target_finish_date || null}::date,
+          'ส่งจ๊อบ',
+          '09.จอดรอเข้าซ่อม',
+          ${body.remarks || null}
+        )
+        RETURNING *
       `;
 
-      if (availableTechs.length === 0) {
-        return NextResponse.json(
-          { error: "ไม่พบช่างที่ลงสถานะ 'มาทำงาน' ในวันที่เลือก" },
-          { status: 400 }
-        );
-      }
-
-      const unassignedParts = await sql`
-        SELECT id, repair_job_id, part_name
-        FROM job_part_items
-        WHERE assigned_tech_id IS NULL AND part_status != 'done'
-        ORDER BY id ASC
-      `;
-
-      const loads = new Map<number, number>();
-      for (const t of availableTechs) {
-        loads.set(Number(t.id), Number(t.active_workload ?? 0));
-      }
-
-      let assignedCount = 0;
-      for (const part of unassignedParts) {
-        let chosenTech = availableTechs[0];
-        let minLoad = loads.get(Number(chosenTech.id)) ?? 0;
-
-        for (const t of availableTechs) {
-          const currentLoad = loads.get(Number(t.id)) ?? 0;
-          if (currentLoad < minLoad) {
-            minLoad = currentLoad;
-            chosenTech = t;
-          }
-        }
-
-        const techId = Number(chosenTech.id);
-        await sql`
-          UPDATE job_part_items
-          SET assigned_tech_id = ${techId},
-              part_status = CASE WHEN part_status = 'pending' THEN 'in_progress' ELSE part_status END
-          WHERE id = ${part.id}
-        `;
-
-        await sql`
-          INSERT INTO job_part_assignments (job_part_item_id, employee_id, share_weight)
-          VALUES (${part.id}, ${techId}, 1)
-          ON CONFLICT (job_part_item_id, employee_id) DO UPDATE SET share_weight = 1
-        `;
-
-        loads.set(techId, minLoad + 1);
-        assignedCount++;
-      }
-
-      return NextResponse.json({
-        assignedCount,
-        availableTechnicians: availableTechs.length,
-      });
-    }
-
-    const {
-      license_plate,
-      brand,
-      model,
-      color,
-      vin_or_engine_no,
-      check_in_date,
-      target_date,
-      station_progress,
-      job_status,
-      forward_department,
-      remarks,
-      main_parts,
-    } = body;
-
-    if (!license_plate) {
-      return NextResponse.json({ error: "กรุณาระบุทะเบียนรถ" }, { status: 400 });
-    }
-
-    const jobNo = `JOB-${Date.now().toString().slice(-6)}`;
-    const [createdJob] = await sql`
-      INSERT INTO repair_jobs (
-        job_no, license_plate, brand, model, color, vin_or_engine_no,
-        check_in_date, target_date, station_progress, job_status, forward_department, remarks
-      )
-      VALUES (
-        ${jobNo},
-        ${String(license_plate).trim()},
-        ${brand || null},
-        ${model || null},
-        ${color || null},
-        ${vin_or_engine_no || null},
-        ${check_in_date || new Date().toISOString().slice(0, 10)}::date,
-        ${target_date || null}::date,
-        ${station_progress || "01.รับรถ"},
-        ${job_status || "รอคิว"},
-        ${forward_department || "ซ่อม"},
-        ${remarks || null}
-      )
-      RETURNING *
-    `;
-
-    if (typeof main_parts === "string" && main_parts.trim()) {
-      const names = main_parts
+      const mainParts = String(body.main_parts || "")
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s && s !== "-");
-      for (const name of names) {
+
+      for (const name of mainParts) {
         await sql`
-          INSERT INTO job_part_items (repair_job_id, part_category, part_name, qty, part_status)
-          VALUES (${createdJob.id}, 'main', ${name}, 1, 'pending')
+          INSERT INTO job_station_parts (
+            repair_job_id, station_code, part_category, part_name, qty, part_status
+          )
+          VALUES (${created.id}, 'ส่งจ๊อบ', 'main', ${name}, 1, 'pending')
         `;
       }
+
+      return NextResponse.json({ job: created });
     }
 
-    return NextResponse.json({ job: createdJob });
+    // 2. บันทึกหน้า "จัดการรถ" (สถานีตัวรถ + ตารางชิ้นงานและช่างผู้รับผิดชอบ)
+    if (body.action === "manage_job") {
+      const jobId = Number(body.id);
+      const isDelivered = Boolean(body.is_delivered);
+      const currentStation = isDelivered
+        ? "12.รอส่งมอบ"
+        : String(body.current_station || "ส่งจ๊อบ");
+      const jobStatus = isDelivered
+        ? "12.ส่งมอบแล้ว"
+        : String(body.job_status || "10.กำลังซ่อม");
+      const actualFinishDate = body.actual_finish_date || (isDelivered ? today : null);
+      const deliveredDate = isDelivered ? body.delivered_date || today : null;
+      const changedBy = body.changed_by ? Number(body.changed_by) : null;
+
+      await sql`
+        UPDATE repair_jobs
+        SET
+          current_station = ${currentStation},
+          job_status = ${jobStatus},
+          target_finish_date = ${body.target_finish_date || null}::date,
+          actual_finish_date = ${actualFinishDate}::date,
+          delivered_date = ${deliveredDate}::date,
+          remarks = ${body.remarks || null},
+          updated_at = NOW()
+        WHERE id = ${jobId}
+      `;
+
+      const incomingParts: Record<string, unknown>[] = Array.isArray(body.parts)
+        ? body.parts
+        : [];
+      const existingParts = await sql`
+        SELECT id, station_code, assigned_user_id, part_status
+        FROM job_station_parts
+        WHERE repair_job_id = ${jobId}
+      `;
+      const existingMap = new Map<number, Record<string, unknown>>();
+      for (const ep of existingParts) existingMap.set(Number(ep.id), ep);
+
+      const keptIds = new Set<number>();
+
+      for (const p of incomingParts) {
+        const partId = Number(p.id || 0);
+        const partCategory = p.part_category === "sub" ? "sub" : "main";
+        const partName = String(p.part_name || "").trim();
+        if (!partName) continue;
+
+        const stationCode = String(p.station_code || currentStation || "ส่งจ๊อบ");
+        const assignedUserId = p.assigned_user_id ? Number(p.assigned_user_id) : null;
+        const shareWeight = Number(p.share_weight || 1);
+        const partStatus = ["pending", "in_progress", "rework", "completed"].includes(
+          String(p.part_status)
+        )
+          ? String(p.part_status)
+          : "pending";
+        const isRework = partStatus === "rework";
+        const workDate =
+          partStatus === "completed" || partStatus === "rework"
+            ? String(p.work_date || today)
+            : null;
+
+        if (partId && existingMap.has(partId)) {
+          keptIds.add(partId);
+          const prev = existingMap.get(partId)!;
+
+          await sql`
+            UPDATE job_station_parts
+            SET
+              station_code = ${stationCode},
+              part_category = ${partCategory},
+              part_name = ${partName},
+              assigned_user_id = ${assignedUserId},
+              share_weight = ${shareWeight},
+              part_status = ${partStatus},
+              is_rework = ${isRework || Boolean(prev.is_rework)},
+              work_date = COALESCE(${workDate}::date, work_date),
+              completed_at = CASE WHEN ${partStatus} = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END
+            WHERE id = ${partId}
+          `;
+
+          if (
+            prev.station_code !== stationCode ||
+            Number(prev.assigned_user_id || 0) !== Number(assignedUserId || 0) ||
+            prev.part_status !== partStatus
+          ) {
+            await sql`
+              INSERT INTO part_history_logs (
+                job_station_part_id, action_type, from_station, to_station,
+                from_user_id, to_user_id, note, changed_by
+              )
+              VALUES (
+                ${partId},
+                ${isRework ? "rework" : "status_change"},
+                ${String(prev.station_code || "")},
+                ${stationCode},
+                ${prev.assigned_user_id ? Number(prev.assigned_user_id) : null},
+                ${assignedUserId},
+                ${`สถานะ: ${partStatus}`},
+                ${changedBy}
+              )
+            `;
+          }
+        } else {
+          const [inserted] = await sql`
+            INSERT INTO job_station_parts (
+              repair_job_id, station_code, part_category, part_name,
+              qty, assigned_user_id, share_weight, part_status, is_rework, work_date, completed_at
+            )
+            VALUES (
+              ${jobId}, ${stationCode}, ${partCategory}, ${partName},
+              1, ${assignedUserId}, ${shareWeight}, ${partStatus}, ${isRework},
+              ${workDate}::date,
+              CASE WHEN ${partStatus} = 'completed' THEN NOW() ELSE NULL END
+            )
+            RETURNING id
+          `;
+          keptIds.add(Number(inserted.id));
+        }
+      }
+
+      // ลบชิ้นส่วนที่ผู้ใช้กดลบออกจากหน้าจัดการรถ
+      for (const ep of existingParts) {
+        const epId = Number(ep.id);
+        if (!keptIds.has(epId)) {
+          await sql`DELETE FROM job_station_parts WHERE id = ${epId}`;
+        }
+      }
+
+      return NextResponse.json({ success: true });
+    }
+
+    return NextResponse.json({ error: "คำสั่งไม่ถูกต้อง" }, { status: 400 });
   } catch (err) {
     console.error("POST /api/jobs error:", err);
-    return NextResponse.json({ error: "Failed to process job request" }, { status: 500 });
-  }
-}
-
-export async function PATCH(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const id = Number(body.id);
-    if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
-
-    const [updated] = await sql`
-      UPDATE repair_jobs
-      SET
-        job_status = COALESCE(${body.job_status ?? null}, job_status),
-        station_progress = COALESCE(${body.station_progress ?? null}, station_progress),
-        completed_date = COALESCE(${body.completed_date ?? null}::date, completed_date),
-        delivered_date = COALESCE(${body.delivered_date ?? null}::date, delivered_date),
-        updated_at = NOW()
-      WHERE id = ${id}
-      RETURNING *
-    `;
-
-    return NextResponse.json({ job: updated });
-  } catch (err) {
-    console.error("PATCH /api/jobs error:", err);
-    return NextResponse.json({ error: "Failed to update job" }, { status: 500 });
+    return NextResponse.json({ error: "บันทึกข้อมูลรถไม่สำเร็จ" }, { status: 500 });
   }
 }
