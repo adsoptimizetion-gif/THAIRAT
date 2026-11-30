@@ -34,6 +34,7 @@ export async function GET(req:NextRequest){
     AND (${wide} OR j.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint) OR j.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${s.userId}::bigint))
    ORDER BY j.target_date NULLS LAST,j.id DESC LIMIT 300
   `;
+  const delivered=await sql`SELECT j.id,j.job_no,j.license_plate,j.brand,j.model,j.delivered_date::text,j.branch_id,b.branch_name FROM repair_jobs j JOIN repair_ops_branches b ON b.id=j.branch_id WHERE j.delivered_date>=CURRENT_DATE-INTERVAL '30 days' AND (${bid}::bigint IS NULL OR j.branch_id=${bid}) AND (${wide} OR j.branch_id=(SELECT branch_id FROM repair_ops_user_accounts WHERE id=${s.userId}::bigint) OR j.branch_id IN(SELECT branch_id FROM repair_ops_user_branch_access WHERE user_id=${s.userId}::bigint)) ORDER BY j.delivered_date DESC,j.id DESC LIMIT 100`;
   const ids=jobs.map(x=>Number(x.id));
   const plannedRoutes=ids.length?await sql`
    SELECT r.repair_job_id,r.job_part_item_id,r.station_id,r.route_order,r.status,r.skip_reason,p.part_name,p.qty,j.license_plate,j.job_no,s.station_name,s.sort_order
@@ -49,7 +50,7 @@ export async function GET(req:NextRequest){
   const taskIds=tasks.map(x=>Number(x.id));
   const taskEvents=taskIds.length?await sql`SELECT e.station_task_id,e.event_type,e.created_at::text,e.note,u.display_name AS actor_name,emp.full_name AS employee_name FROM repair_ops_station_task_events e LEFT JOIN repair_ops_user_accounts u ON u.id=e.actor_user_id LEFT JOIN employees emp ON emp.id=e.employee_id WHERE e.station_task_id=ANY(${taskIds}::bigint[]) ORDER BY e.created_at DESC`: [];
   const carEvents=ids.length?await sql`SELECT e.repair_job_id,e.event_type,e.created_at::text,e.note,u.display_name AS actor_name,fs.station_name AS from_station,ts.station_name AS to_station FROM repair_ops_vehicle_station_events e LEFT JOIN repair_ops_user_accounts u ON u.id=e.actor_user_id LEFT JOIN repair_ops_stations fs ON fs.id=e.from_station_id LEFT JOIN repair_ops_stations ts ON ts.id=e.to_station_id WHERE e.repair_job_id=ANY(${ids}::int[]) ORDER BY e.created_at DESC`: [];
-  return json({branches,stations,employees,jobs,unstarted,plannedRoutes,tasks:tasks.map(t=>({...t,events:taskEvents.filter(e=>Number(e.station_task_id)===Number(t.id))})),vehicleEvents:carEvents});
+  return json({branches,stations,employees,jobs,unstarted,delivered,plannedRoutes,tasks:tasks.map(t=>({...t,events:taskEvents.filter(e=>Number(e.station_task_id)===Number(t.id))})),vehicleEvents:carEvents});
  }catch(e){console.error("GET workflow failed",e);return json({error:"โหลดกระดานงานไม่สำเร็จ"},500);}
 }
 
