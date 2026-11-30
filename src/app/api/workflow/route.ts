@@ -35,7 +35,11 @@ export async function GET(req:NextRequest){
    ORDER BY j.target_date NULLS LAST,j.id DESC LIMIT 300
   `;
   const ids=jobs.map(x=>Number(x.id));
-  const plannedRoutes=ids.length?await sql`\n   SELECT r.repair_job_id,r.job_part_item_id,r.station_id,r.route_order,r.status,r.skip_reason,p.part_name,p.qty,j.license_plate,j.job_no,s.station_name,s.sort_order\n   FROM repair_ops_part_station_routes r JOIN repair_jobs j ON j.id=r.repair_job_id JOIN job_part_items p ON p.id=r.job_part_item_id JOIN repair_ops_stations s ON s.id=r.station_id JOIN repair_ops_job_station_progress f ON f.repair_job_id=r.repair_job_id\n   WHERE r.repair_job_id=ANY(${ids}::int[]) AND r.status IN('PLANNED','ACTIVE','SKIPPED') AND r.station_id<>f.current_station_id ORDER BY s.sort_order,j.target_date NULLS LAST,j.id,p.id\n  `: [];
+  const plannedRoutes=ids.length?await sql`
+   SELECT r.repair_job_id,r.job_part_item_id,r.station_id,r.route_order,r.status,r.skip_reason,p.part_name,p.qty,j.license_plate,j.job_no,s.station_name,s.sort_order
+   FROM repair_ops_part_station_routes r JOIN repair_jobs j ON j.id=r.repair_job_id JOIN job_part_items p ON p.id=r.job_part_item_id JOIN repair_ops_stations s ON s.id=r.station_id JOIN repair_ops_job_station_progress f ON f.repair_job_id=r.repair_job_id
+   WHERE r.repair_job_id=ANY(${ids}::int[]) AND r.status IN('PLANNED','ACTIVE','SKIPPED') AND r.station_id<>f.current_station_id ORDER BY s.sort_order,j.target_date NULLS LAST,j.id,p.id
+  `: [];
   const tasks=ids.length?await sql`
    SELECT t.id,t.repair_job_id,t.job_part_item_id,t.branch_id,t.station_id,t.visit_no,t.status,t.entered_at::text,t.completed_at::text,t.note,p.part_name,p.part_category,p.qty,s.station_name,s.sort_order,
     COALESCE((SELECT json_agg(json_build_object('employee_id',e.id,'name',e.full_name,'department',e.department,'share_percent',a.share_percent) ORDER BY e.full_name) FROM repair_ops_station_task_assignments a JOIN employees e ON e.id=a.employee_id WHERE a.station_task_id=t.id),'[]'::json) AS assignments
@@ -53,6 +57,20 @@ export async function POST(req:NextRequest){
  const s=readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);if(!s)return json({error:"กรุณาเข้าสู่ระบบ"},401);
  try{
   const body=await req.json(),action=String(body.action||""),note=String(body.note||"").trim().slice(0,1000)||null;
+  if(action==='plan_route'){
+   if(!['OWNER','ADMIN','BRANCH_MANAGER'].includes(s.role))return json({error:'กำหนดเส้นทางได้เฉพาะหัวหน้างาน'},403);
+   const jobId=Number(body.job_id),routes=Array.isArray(body.routes)?body.routes:[];if(!jobId||!routes.length)return json({error:'ข้อมูลเส้นทางไม่ครบ'},400);
+   const [flow]=await sql`SELECT f.branch_id,f.current_station_id,s.sort_order FROM repair_ops_job_station_progress f JOIN repair_ops_stations s ON s.id=f.current_station_id WHERE f.repair_job_id=${jobId}`;
+   if(!flow)return json({error:'เปิดรถบนสายพานก่อนกำหนดเส้นทาง'},409);if(!await branchAccess(s.userId,s.role,Number(flow.branch_id)))return json({error:'ไม่มีสิทธิ์ในสาขานี้'},403);
+   const future=await sql`SELECT id,sort_order FROM repair_ops_stations WHERE is_active=TRUE AND sort_order>${flow.sort_order} AND station_code<>'DELIVERY' ORDER BY sort_order`;
+   const futureIds=future.map((x:any)=>Number(x.id)),parts=await sql`SELECT id FROM job_part_items WHERE repair_job_id=${jobId} ORDER BY id`;
+   if(routes.length!==parts.length||new Set(routes.map((x:any)=>Number(x.job_part_item_id))).size!==parts.length||parts.some((p:any)=>!routes.some((x:any)=>Number(x.job_part_item_id)===Number(p.id))))return json({error:'ต้องกำหนดเส้นทางให้ครบทุกชิ้น'},400);
+   for(const row of routes){const chosen=Array.isArray(row.station_ids)?row.station_ids.map(Number):[],skipped=Array.isArray(row.skipped_station_ids)?row.skipped_station_ids.map(Number):[];if(new Set([...chosen,...skipped]).size!==futureIds.length||futureIds.some((id:number)=>!chosen.includes(id)&&!skipped.includes(id))||chosen.some((id:number)=>!futureIds.includes(id))||skipped.some((id:number)=>!futureIds.includes(id)))return json({error:'เลือกสถานีหรือระบุข้ามให้ครบทุกสถานีถัดไป'},400);if(skipped.length&&!String(row.skip_reason||'').trim())return json({error:'ระบุเหตุผลสำหรับสถานีที่ข้าม'},400);}
+   const [locked]=await sql`SELECT EXISTS(SELECT 1 FROM repair_ops_part_station_routes WHERE repair_job_id=${jobId} AND status IN('ACTIVE','DONE')) AS locked`;if(locked?.locked)return json({error:'เส้นทางเริ่มทำแล้ว จึงแก้สถานีที่ผ่านมาไม่ได้'},409);
+   await sql`DELETE FROM repair_ops_part_station_routes WHERE repair_job_id=${jobId} AND status IN('PLANNED','SKIPPED')`;
+   for(const row of routes){const partId=Number(row.job_part_item_id),chosen=(row.station_ids||[]).map(Number),skipped=(row.skipped_station_ids||[]).map(Number),reason=String(row.skip_reason||'').trim().slice(0,500)||null;for(const stationId of futureIds){const order=future.findIndex((x:any)=>Number(x.id)===stationId)+1,isSkipped=skipped.includes(stationId);await sql`INSERT INTO repair_ops_part_station_routes(repair_job_id,job_part_item_id,branch_id,station_id,route_order,status,skip_reason,planned_by,is_demo) SELECT ${jobId},p.id,${flow.branch_id},${stationId},${order},${isSkipped?'SKIPPED':'PLANNED'},${isSkipped?reason:null},${s.userId}::bigint,j.is_demo FROM job_part_items p JOIN repair_jobs j ON j.id=p.repair_job_id WHERE p.id=${partId} AND p.repair_job_id=${jobId}`;}}
+   await eventCar(jobId,Number(flow.branch_id),Number(flow.current_station_id),Number(flow.current_station_id),'ROUTE_PLANNED',s.userId,note||'วางแผนเส้นทางชิ้นงาน');return json({ok:true});
+  }
   if(action==="create"){
    const jobId=Number(body.job_id),partId=Number(body.job_part_item_id),stationId=Number(body.station_id),branch=Number(body.branch_id),list=shares(body.assignments);
    if(!jobId||!partId||!stationId||!branch||list===null)return json({error:"ข้อมูลใบงาน/ชิ้นงานไม่ครบ หรือสัดส่วนผิด"},400);
