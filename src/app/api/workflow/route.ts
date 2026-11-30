@@ -35,6 +35,7 @@ export async function GET(req:NextRequest){
    ORDER BY j.target_date NULLS LAST,j.id DESC LIMIT 300
   `;
   const ids=jobs.map(x=>Number(x.id));
+  const plannedRoutes=ids.length?await sql`\n   SELECT r.repair_job_id,r.job_part_item_id,r.station_id,r.route_order,r.status,r.skip_reason,p.part_name,p.qty,j.license_plate,j.job_no,s.station_name,s.sort_order\n   FROM repair_ops_part_station_routes r JOIN repair_jobs j ON j.id=r.repair_job_id JOIN job_part_items p ON p.id=r.job_part_item_id JOIN repair_ops_stations s ON s.id=r.station_id JOIN repair_ops_job_station_progress f ON f.repair_job_id=r.repair_job_id\n   WHERE r.repair_job_id=ANY(${ids}::int[]) AND r.status IN('PLANNED','ACTIVE','SKIPPED') AND r.station_id<>f.current_station_id ORDER BY s.sort_order,j.target_date NULLS LAST,j.id,p.id\n  `: [];
   const tasks=ids.length?await sql`
    SELECT t.id,t.repair_job_id,t.job_part_item_id,t.branch_id,t.station_id,t.visit_no,t.status,t.entered_at::text,t.completed_at::text,t.note,p.part_name,p.part_category,p.qty,s.station_name,s.sort_order,
     COALESCE((SELECT json_agg(json_build_object('employee_id',e.id,'name',e.full_name,'department',e.department,'share_percent',a.share_percent) ORDER BY e.full_name) FROM repair_ops_station_task_assignments a JOIN employees e ON e.id=a.employee_id WHERE a.station_task_id=t.id),'[]'::json) AS assignments
@@ -44,7 +45,7 @@ export async function GET(req:NextRequest){
   const taskIds=tasks.map(x=>Number(x.id));
   const taskEvents=taskIds.length?await sql`SELECT e.station_task_id,e.event_type,e.created_at::text,e.note,u.display_name AS actor_name,emp.full_name AS employee_name FROM repair_ops_station_task_events e LEFT JOIN repair_ops_user_accounts u ON u.id=e.actor_user_id LEFT JOIN employees emp ON emp.id=e.employee_id WHERE e.station_task_id=ANY(${taskIds}::bigint[]) ORDER BY e.created_at DESC`: [];
   const carEvents=ids.length?await sql`SELECT e.repair_job_id,e.event_type,e.created_at::text,e.note,u.display_name AS actor_name,fs.station_name AS from_station,ts.station_name AS to_station FROM repair_ops_vehicle_station_events e LEFT JOIN repair_ops_user_accounts u ON u.id=e.actor_user_id LEFT JOIN repair_ops_stations fs ON fs.id=e.from_station_id LEFT JOIN repair_ops_stations ts ON ts.id=e.to_station_id WHERE e.repair_job_id=ANY(${ids}::int[]) ORDER BY e.created_at DESC`: [];
-  return json({branches,stations,employees,jobs,unstarted,tasks:tasks.map(t=>({...t,events:taskEvents.filter(e=>Number(e.station_task_id)===Number(t.id))})),vehicleEvents:carEvents});
+  return json({branches,stations,employees,jobs,unstarted,plannedRoutes,tasks:tasks.map(t=>({...t,events:taskEvents.filter(e=>Number(e.station_task_id)===Number(t.id))})),vehicleEvents:carEvents});
  }catch(e){console.error("GET workflow failed",e);return json({error:"โหลดกระดานงานไม่สำเร็จ"},500);}
 }
 
