@@ -68,6 +68,18 @@ export async function POST(req: NextRequest) {
       defval: "",
     });
 
+    const validationErrors: string[] = [];
+    rows.forEach((row, index) => {
+      if (Object.values(row).every((value) => !String(value ?? "").trim())) return;
+      const plate = String(row["ทะเบียนรถ"] ?? "").trim();
+      if (!plate) validationErrors.push(`แถว ${index + 2}: ไม่พบทะเบียนรถ`);
+      for (const [label, value] of [["วันที่รถเข้า", row["วันที่รถเข้า"]], ["เป้าเสร็จ", row["เป้าเสร็จ"]], ["เสร็จจริง", row["เสร็จจริง"]], ["ส่งมอบ", row["ส่งมอบ"]]] as const) {
+        if (String(value ?? "").trim() && !parseThaiOrSlashDate(value)) validationErrors.push(`แถว ${index + 2}: วันที่ในช่อง ${label} ไม่ถูกต้อง`);
+      }
+    });
+    if (!rows.length) return NextResponse.json({ error: "ไม่พบข้อมูลใน worksheet" }, { status: 400 });
+    if (validationErrors.length) return NextResponse.json({ error: "ตรวจพบข้อมูลที่ต้องแก้ก่อนนำเข้า", details: validationErrors.slice(0, 100) }, { status: 400 });
+
     const [batch] = await sql`
       INSERT INTO excel_import_batches (file_name, total_rows, inserted_rows, updated_rows)
       VALUES (${file.name}, ${rows.length}, 0, 0)
@@ -134,7 +146,7 @@ export async function POST(req: NextRequest) {
         `;
         updatedRows++;
       } else {
-        const jobNo = `IMP-${batch.id}-${seqNo ?? insertedRows + 1}`;
+        const jobNo = `IMP-${batch.id}-${insertedRows + 1}`;
         const [inserted] = await sql`
           INSERT INTO repair_jobs (
             job_no, import_batch_id, seq_no, branch_id, license_plate, brand, model, color,
