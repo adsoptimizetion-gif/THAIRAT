@@ -1,3 +1,4 @@
+import { hashPassword, isNewPasswordValid } from "@/lib/password";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
@@ -116,6 +117,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (password && !isNewPasswordValid(password)) {
+      return NextResponse.json({ error: "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และไม่เกิน 1,024 ไบต์" }, { status: 400 });
+    }
+    const passwordHash = password ? await hashPassword(password) : null;
+
     if (id) {
       const [updated] = password
         ? await sql`
@@ -123,7 +129,7 @@ export async function POST(req: NextRequest) {
             SET
               employee_code = ${employeeCode},
               username = ${username},
-              password_hash = ${password},
+              password_hash = ${passwordHash},
               full_name = ${fullName},
               role = ${role},
               department = ${department},
@@ -162,7 +168,7 @@ export async function POST(req: NextRequest) {
         department, branch_id, base_salary, commission_per_part, is_active
       )
       VALUES (
-        ${employeeCode}, ${username}, ${password}, ${fullName}, ${role},
+        ${employeeCode}, ${username}, ${passwordHash}, ${fullName}, ${role},
         ${department}, ${branchId}, ${baseSalary}, ${commissionPerPart}, ${isActive}
       )
       RETURNING id, employee_code, username, full_name, role, department, branch_id, is_active

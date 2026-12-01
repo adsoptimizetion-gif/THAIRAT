@@ -289,7 +289,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "manage_job") {
       const jobId = Number(body.id);
       const [allowedJob] = await sql`
-        SELECT id FROM repair_jobs WHERE id = ${jobId}
+        SELECT id, branch_id FROM repair_jobs WHERE id = ${jobId}
           AND (${globalAccess} OR branch_id = ${viewer.branch_id})
       `;
       if (!allowedJob) return NextResponse.json({ error: "ไม่พบใบงานในสาขาที่เข้าถึงได้" }, { status: 404 });
@@ -318,6 +318,23 @@ export async function POST(req: NextRequest) {
         }
         shares.set(key, total);
       }
+      const existingParts = await sql`
+        SELECT id, station_code, assigned_user_id, part_status, is_rework FROM job_station_parts WHERE repair_job_id = ${jobId}
+      `;
+      const existingMap = new Map(existingParts.map((part) => [Number(part.id), part]));
+      const newAssignees = [...new Set(incomingParts.filter((part) => part.assigned_user_id &&
+        Number(existingMap.get(Number(part.id))?.assigned_user_id) !== Number(part.assigned_user_id))
+        .map((part) => Number(part.assigned_user_id)))];
+      if (newAssignees.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+        return NextResponse.json({ error: "รหัสช่างไม่ถูกต้อง" }, { status: 400 });
+      }
+      if (newAssignees.length) {
+        const staff = await sql`SELECT id FROM users WHERE id = ANY(${newAssignees}::int[]) AND is_active = TRUE
+          AND branch_id IS NOT DISTINCT FROM ${allowedJob.branch_id}::int`;
+        if (staff.length !== newAssignees.length) {
+          return NextResponse.json({ error: "เลือกช่างที่ใช้งานอยู่ในสาขาของใบงาน" }, { status: 400 });
+        }
+      }
       await sql`
         UPDATE repair_jobs
         SET
@@ -330,14 +347,6 @@ export async function POST(req: NextRequest) {
           updated_at = NOW()
         WHERE id = ${jobId}
       `;
-
-      const existingParts = await sql`
-        SELECT id, station_code, assigned_user_id, part_status
-        FROM job_station_parts
-        WHERE repair_job_id = ${jobId}
-      `;
-      const existingMap = new Map<number, Record<string, unknown>>();
-      for (const ep of existingParts) existingMap.set(Number(ep.id), ep);
 
       const keptIds = new Set<number>();
 

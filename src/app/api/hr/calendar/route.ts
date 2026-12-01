@@ -26,7 +26,19 @@ export async function GET(req: NextRequest) {
       SELECT work_date::text AS date, status, check_in_at, check_out_at
       FROM attendance WHERE user_id=${user.id} AND work_date>=${start}::date AND work_date<${start}::date+INTERVAL '1 month'
     `;
-    return NextResponse.json({ holidays, branches, attendance, all });
+    const totals = management ? await sql`
+      SELECT a.work_date::text AS date, a.branch_id,
+        COUNT(*) FILTER (WHERE a.status='present')::int AS present,
+        COUNT(*) FILTER (WHERE a.status='leave')::int AS leave,
+        COUNT(*) FILTER (WHERE a.status='late')::int AS late
+      FROM attendance a
+      WHERE (${all} OR a.branch_id=${user.branch_id})
+        AND a.work_date>=${start}::date AND a.work_date<${start}::date+INTERVAL '1 month'
+        AND a.location_status IS DISTINCT FROM 'out_of_range_pending'
+        AND a.status IN ('present','leave','late')
+      GROUP BY a.work_date,a.branch_id
+    ` : [];
+    return NextResponse.json({ holidays, branches, attendance, all, totals });
   } catch (cause) {
     console.error("Read HR calendar:", cause);
     return error("โหลดปฏิทินไม่สำเร็จ", 500);

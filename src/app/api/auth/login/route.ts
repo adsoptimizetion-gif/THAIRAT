@@ -1,3 +1,4 @@
+import { hashPassword, verifyPassword } from "@/lib/password";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { sql } from "@/lib/db";
@@ -47,12 +48,19 @@ export async function POST(req: NextRequest) {
 
     // รองรับรหัสผ่านแบบ plain text (เช่น '1234') หรือรูปแบบ 'plain:1234'
     const storedPass = String(u.password_hash ?? "");
-    const isValid = storedPass === password || storedPass === `plain:${password}`;
-    if (!isValid) {
+    const verification = await verifyPassword(password, storedPass);
+    if (!verification.valid) {
       return NextResponse.json(
         { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" },
         { status: 401 }
       );
+    }
+
+    if (verification.upgrade) {
+      const passwordHash = await hashPassword(password);
+      const [upgraded] = await sql`UPDATE users SET password_hash = ${passwordHash}
+        WHERE id = ${u.id} AND password_hash = ${storedPass} AND is_active = TRUE RETURNING id`;
+      if (!upgraded) return NextResponse.json({ error: "ข้อมูลบัญชีเปลี่ยน กรุณาเข้าสู่ระบบใหม่" }, { status: 409 });
     }
 
     const existingDeviceId = req.cookies.get(DEVICE_COOKIE)?.value;
