@@ -119,8 +119,8 @@ export default function OperationsView({
 
   // Manage Vehicle Modal
   const [workStation, setWorkStation] = useState("");
-  const activeWorkStation = workStation || editingJob?.parts.find((part) => !hiddenStations.has(part.station_code))?.station_code || workStations[0];
   const [editingJob, setEditingJob] = useState<VehicleJob | null>(null);
+  const activeWorkStation = workStation || editingJob?.parts.find((part) => !hiddenStations.has(part.station_code))?.station_code || workStations[0];
   const [newPartCat, setNewPartCat] = useState<"main" | "sub">("main");
   const [newPartName, setNewPartName] = useState("");
   const [savingManage, setSavingManage] = useState(false);
