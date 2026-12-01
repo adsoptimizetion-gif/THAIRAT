@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    const globalAccess = isGlobalAdmin(viewer.role);
+    if (!globalAccess && !viewer.branch_id) {
+      return NextResponse.json({ error: "บัญชีนี้ยังไม่ได้กำหนดสาขา" }, { status: 403 });
+    }
     const branchParam = req.nextUrl.searchParams.get("branch_id") || "ALL";
-    const branchFilter = branchParam !== "ALL" ? Number(branchParam) : null;
+    const branchFilter = globalAccess ? (branchParam !== "ALL" ? Number(branchParam) : null) : viewer.branch_id;
 
     const items = await sql`
       SELECT
@@ -80,6 +87,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    const globalAccess = isGlobalAdmin(viewer.role);
+    if (!globalAccess && !viewer.branch_id) {
+      return NextResponse.json({ error: "บัญชีนี้ยังไม่ได้กำหนดสาขา" }, { status: 403 });
+    }
     const body = await req.json();
 
     // 1. เพิ่มรายการสินค้าใหม่เข้าคลังสาขา
@@ -91,7 +104,7 @@ export async function POST(req: NextRequest) {
       const stockQty = Number(body.stock_qty || 0);
       const minStockQty = Number(body.min_stock_qty || 5);
 
-      let branchId = body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null;
+      let branchId = globalAccess ? (body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null) : viewer.branch_id;
       if (!branchId) {
         const [hq] = await sql`SELECT id FROM branches ORDER BY id ASC LIMIT 1`;
         branchId = Number(hq?.id || 1);
@@ -132,7 +145,14 @@ export async function POST(req: NextRequest) {
     const targetBranchId = body.target_branch_id ? Number(body.target_branch_id) : null;
     const qty = Number(body.qty || 0);
     const repairJobId = body.repair_job_id ? Number(body.repair_job_id) : null;
-    const userId = body.user_id ? Number(body.user_id) : null;
+    const userId = viewer.id;
+    if (!globalAccess && (branchId !== viewer.branch_id || targetBranchId !== null)) {
+      return NextResponse.json({ error: "ไม่มีสิทธิ์ทำรายการข้ามสาขา" }, { status: 403 });
+    }
+    if (repairJobId) {
+      const [job] = await sql`SELECT id FROM repair_jobs WHERE id = ${repairJobId} AND branch_id = ${branchId}`;
+      if (!job) return NextResponse.json({ error: "ไม่พบใบงานของสาขานี้" }, { status: 400 });
+    }
     const note = String(body.note || "").trim() || null;
 
     if (!inventoryItemId || !branchId || qty <= 0) {

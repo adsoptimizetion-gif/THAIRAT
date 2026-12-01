@@ -293,7 +293,7 @@ export default function DashboardView({
   return (
     <div className="space-y-6">
       {/* แบนเนอร์หัวหน้าแดชบอร์ด โทนฟ้าใสสบายตา */}
-      <div className="bg-gradient-to-r from-[#0076CE] to-sky-500 rounded-2xl p-6 text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-[#122546] to-sky-500 rounded-2xl p-6 text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider bg-white/20 px-3 py-1 rounded-full">
             Executive Overview
@@ -307,7 +307,7 @@ export default function DashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 bg-white/95 text-slate-800 p-2 rounded-xl shadow-xs">
-          <CalendarDays className="w-4 h-4 text-[#0076CE] ml-1.5" />
+          <CalendarDays className="w-4 h-4 text-[#122546] ml-1.5" />
           <input
             type="date"
             value={startDate}
@@ -323,7 +323,7 @@ export default function DashboardView({
           />
           <button
             onClick={loadDashboard}
-            className="p-2 rounded-lg bg-sky-50 text-[#0076CE] hover:bg-sky-100 transition cursor-pointer"
+            className="p-2 rounded-lg bg-sky-50 text-[#122546] hover:bg-sky-100 transition cursor-pointer"
             title="รีเฟรชข้อมูล"
           >
             <RefreshCw
@@ -332,7 +332,7 @@ export default function DashboardView({
           </button>
           <button
             onClick={handleCopyLineReport}
-            className="px-3.5 py-1.5 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="px-3.5 py-1.5 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
             คัดลอกส่ง LINE
@@ -349,18 +349,18 @@ export default function DashboardView({
               jobs: metrics.arrivedJobs,
             })
           }
-          className="bg-white rounded-2xl border border-slate-200/80 p-5 flex items-center justify-between shadow-2xs hover:border-[#0076CE] transition cursor-pointer"
+          className="bg-white rounded-2xl border border-slate-200/80 p-5 flex items-center justify-between shadow-2xs hover:border-[#122546] transition cursor-pointer"
         >
           <div>
             <p className="text-xs font-bold text-slate-500 uppercase">
               1. ยอดรถเข้าซ่อม
             </p>
-            <h3 className="text-3xl font-bold text-[#0076CE] mt-1">
+            <h3 className="text-3xl font-bold text-[#122546] mt-1">
               {metrics.arrivedJobs.length}
             </h3>
             <p className="text-[11px] text-slate-400 mt-1">คลิกดูทะเบียนรถ</p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-sky-50 text-[#0076CE] flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-sky-50 text-[#122546] flex items-center justify-center">
             <CarFront className="w-6 h-6" />
           </div>
         </div>
@@ -372,20 +372,20 @@ export default function DashboardView({
               jobs: metrics.completedJobs,
             })
           }
-          className="bg-white rounded-2xl border border-slate-200/80 p-5 flex items-center justify-between shadow-2xs hover:border-[#00B8A9] transition cursor-pointer"
+          className="bg-white rounded-2xl border border-slate-200/80 p-5 flex items-center justify-between shadow-2xs hover:border-[#2c4874] transition cursor-pointer"
         >
           <div>
             <p className="text-xs font-bold text-slate-500 uppercase">
               2. ยอดซ่อมเสร็จ
             </p>
-            <h3 className="text-3xl font-bold text-[#00B8A9] mt-1">
+            <h3 className="text-3xl font-bold text-[#2c4874] mt-1">
               {metrics.completedJobs.length}
             </h3>
             <p className="text-[11px] text-slate-400 mt-1">
               ถึงสถานีรอส่งมอบ/เสร็จจริง
             </p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#00B8A9] flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#2c4874] flex items-center justify-center">
             <Wrench className="w-6 h-6" />
           </div>
         </div>
@@ -426,7 +426,7 @@ export default function DashboardView({
                 /{metrics.totalParts}
               </span>
             </h3>
-            <p className="text-[11px] text-[#0076CE] font-semibold mt-1">
+            <p className="text-[11px] text-[#122546] font-semibold mt-1">
               ชิ้นหลัก {metrics.totalMain} · ชิ้นรอง {metrics.totalSub}
             </p>
           </div>
@@ -440,10 +440,10 @@ export default function DashboardView({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div
           onClick={() => onNavigate("hr")}
-          className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between hover:border-[#0076CE] transition cursor-pointer"
+          className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between hover:border-[#122546] transition cursor-pointer"
         >
           <div>
-            <p className="text-xs font-bold text-[#0076CE] uppercase">
+            <p className="text-xs font-bold text-[#122546] uppercase">
               กำลังคนเข้างานวันนี้
             </p>
             <p className="text-xl font-bold text-slate-800 mt-1">
@@ -453,7 +453,7 @@ export default function DashboardView({
               </span>
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0076CE] flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#122546] flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
         </div>
@@ -509,12 +509,12 @@ export default function DashboardView({
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-[#0076CE]" />
+              <BarChart3 className="w-4 h-4 text-[#122546]" />
               แนวโน้มรายวัน (รถเข้า / เป้าเสร็จ / ส่งมอบ)
             </h3>
             <div className="flex items-center gap-3 text-xs font-semibold text-slate-600">
               <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#0076CE] inline-block" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#122546] inline-block" />
                 รถเข้า
               </span>
               <span className="flex items-center gap-1">
@@ -522,7 +522,7 @@ export default function DashboardView({
                 เป้าเสร็จ
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#00B8A9] inline-block" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#2c4874] inline-block" />
                 ส่งมอบ
               </span>
             </div>
@@ -539,11 +539,11 @@ export default function DashboardView({
                     style={{
                       height: `${Math.max(8, (row.arrived / maxBarVal) * 100)}%`,
                     }}
-                    className="w-3 bg-[#0076CE] rounded-t-xs relative"
+                    className="w-3 bg-[#122546] rounded-t-xs relative"
                     title={`รถเข้า ${row.arrived} คัน`}
                   >
                     {row.arrived > 0 && (
-                      <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-[10px] font-bold text-[#0076CE]">
+                      <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-[10px] font-bold text-[#122546]">
                         {row.arrived}
                       </span>
                     )}
@@ -568,7 +568,7 @@ export default function DashboardView({
                         (row.delivered / maxBarVal) * 100
                       )}%`,
                     }}
-                    className="w-3 bg-[#00B8A9] rounded-t-xs relative"
+                    className="w-3 bg-[#2c4874] rounded-t-xs relative"
                     title={`ส่งมอบ ${row.delivered} คัน`}
                   >
                     {row.delivered > 0 && (
@@ -590,10 +590,10 @@ export default function DashboardView({
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs">
           <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-[#00B8A9]" />
+              <Wrench className="w-4 h-4 text-[#2c4874]" />
               ปริมาณรถค้างแยกตาม 12 สถานีช่าง
             </h3>
-            <span className="text-xs font-semibold text-[#0076CE] bg-sky-50 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-semibold text-[#122546] bg-sky-50 px-2.5 py-1 rounded-full">
               คลิกดูรายสถานี
             </span>
           </div>
@@ -624,7 +624,7 @@ export default function DashboardView({
                   <span
                     className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                       cnt > 0
-                        ? "bg-[#0076CE] text-white"
+                        ? "bg-[#122546] text-white"
                         : "bg-slate-200 text-slate-500"
                     }`}
                   >
@@ -641,7 +641,7 @@ export default function DashboardView({
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#0076CE] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#122546] flex items-center justify-center">
               <Award className="w-5 h-5" />
             </div>
             <div>
@@ -658,7 +658,7 @@ export default function DashboardView({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-sky-50/70 text-[#0076CE] text-xs uppercase border-b border-sky-100">
+              <tr className="bg-sky-50/70 text-[#122546] text-xs uppercase border-b border-sky-100">
                 <th className="py-3.5 px-4">พนักงาน</th>
                 <th className="py-3.5 px-4">แผนก / สาขา</th>
                 <th className="py-3.5 px-4 text-center">สถานะวันนี้</th>
@@ -693,7 +693,7 @@ export default function DashboardView({
                           : sp.today_status === "late"
                           ? "bg-amber-50 text-amber-700"
                           : sp.today_status === "leave"
-                          ? "bg-sky-50 text-[#0076CE]"
+                          ? "bg-sky-50 text-[#122546]"
                           : "bg-slate-100 text-slate-500"
                       }`}
                     >
@@ -708,13 +708,13 @@ export default function DashboardView({
                   <td className="py-3.5 px-4 text-center font-mono text-xs font-semibold">
                     <span className="text-teal-700">{sp.days_present}</span> /{" "}
                     <span className="text-amber-600">{sp.days_late}</span> /{" "}
-                    <span className="text-[#0076CE]">{sp.days_leave}</span>
+                    <span className="text-[#122546]">{sp.days_leave}</span>
                   </td>
                   <td className="py-3.5 px-4 text-center font-semibold text-slate-700">
                     {sp.active_parts} ชิ้น
                   </td>
                   <td className="py-3.5 px-4 text-center">
-                    <span className="px-3 py-1 rounded-full bg-sky-50 text-[#0076CE] font-bold text-xs">
+                    <span className="px-3 py-1 rounded-full bg-sky-50 text-[#122546] font-bold text-xs">
                       {sp.completed_parts_weighted} ชิ้น
                     </span>
                   </td>
@@ -724,7 +724,7 @@ export default function DashboardView({
                   <td className="py-3.5 px-4 text-center">
                     <button
                       onClick={() => setStaffModal(sp)}
-                      className="px-3.5 py-1.5 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-lg text-xs font-semibold transition cursor-pointer"
                     >
                       ดูประวัติ
                     </button>
@@ -753,7 +753,7 @@ export default function DashboardView({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden"
           >
-            <div className="bg-[#0076CE] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#122546] text-white px-6 py-4 flex items-center justify-between">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <ClipboardList className="w-5 h-5" />
                 {drillModal.title}
@@ -774,11 +774,11 @@ export default function DashboardView({
                 drillModal.jobs.map((j) => (
                   <div
                     key={j.id}
-                    className="p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 hover:border-[#0076CE] transition"
+                    className="p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 hover:border-[#122546] transition"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-[#0076CE] bg-sky-50 px-2.5 py-0.5 rounded-lg border border-sky-200">
+                        <span className="font-mono font-bold text-[#122546] bg-sky-50 px-2.5 py-0.5 rounded-lg border border-sky-200">
                           {j.license_plate}
                         </span>
                         <span className="font-semibold text-slate-800">
@@ -791,7 +791,7 @@ export default function DashboardView({
                       <p className="text-xs text-slate-500 mt-1">
                         SA: {j.sa_name || "-"} · เข้า: {j.check_in_date || "-"} ·
                         เป้าเสร็จ: {j.target_finish_date || "-"} · สถานี:{" "}
-                        <strong className="text-[#0076CE]">
+                        <strong className="text-[#122546]">
                           {j.current_station}
                         </strong>
                       </p>
@@ -801,7 +801,7 @@ export default function DashboardView({
                         setDrillModal(null);
                         onNavigate("operations");
                       }}
-                      className="px-3.5 py-1.5 bg-[#0076CE] hover:bg-sky-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[#122546] hover:bg-sky-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
                     >
                       ไปหน้าจัดการรถ
                     </button>
@@ -823,7 +823,7 @@ export default function DashboardView({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden"
           >
-            <div className="bg-[#0076CE] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#122546] text-white px-6 py-4 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-base">
                   ประวัติชิ้นงานของ: {staffModal.full_name}
@@ -843,7 +843,7 @@ export default function DashboardView({
             <div className="p-5 overflow-y-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="bg-sky-50/70 text-[#0076CE] uppercase">
+                  <tr className="bg-sky-50/70 text-[#122546] uppercase">
                     <th className="py-2.5 px-3">วันที่</th>
                     <th className="py-2.5 px-3">ทะเบียนรถ</th>
                     <th className="py-2.5 px-3">ชิ้นงาน</th>
@@ -856,7 +856,7 @@ export default function DashboardView({
                   {staffModal.history.map((h) => (
                     <tr key={h.id}>
                       <td className="py-3 px-3 font-mono">{h.date}</td>
-                      <td className="py-3 px-3 font-mono font-bold text-[#0076CE]">
+                      <td className="py-3 px-3 font-mono font-bold text-[#122546]">
                         {h.license_plate}
                       </td>
                       <td className="py-3 px-3 font-semibold text-slate-800">
@@ -873,7 +873,7 @@ export default function DashboardView({
                               ? "bg-teal-50 text-teal-700"
                               : h.status === "rework"
                               ? "bg-rose-50 text-rose-600"
-                              : "bg-sky-50 text-[#0076CE]"
+                              : "bg-sky-50 text-[#122546]"
                           }`}
                         >
                           {h.status === "completed"

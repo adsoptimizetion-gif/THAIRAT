@@ -5,6 +5,8 @@ import {
   DEVICE_COOKIE,
   SESSION_COOKIE,
   signSession,
+  getSessionUser,
+  isGlobalAdmin,
   type UserRole,
 } from "@/lib/auth";
 
@@ -106,5 +108,28 @@ export async function POST(req: NextRequest) {
       { error: "เชื่อมต่อฐานข้อมูลไม่สำเร็จ" },
       { status: 500 }
     );
+  }
+}
+export async function GET() {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+  try {
+    const [user] = await sql`
+      SELECT u.id, u.employee_code, u.username, u.full_name, u.role, u.department,
+        u.branch_id, b.branch_name
+      FROM users u LEFT JOIN branches b ON b.id = u.branch_id
+      WHERE u.id = ${session.id} AND u.is_active = TRUE
+    `;
+    if (!user) return NextResponse.json({ error: "บัญชีนี้ไม่พร้อมใช้งาน" }, { status: 401 });
+    const allBranches = isGlobalAdmin(user.role as UserRole);
+    const branches = await sql`
+      SELECT id, branch_code, branch_name, lat, lng, radius_meters
+      FROM branches WHERE is_active = TRUE AND (${allBranches} OR id = ${user.branch_id})
+      ORDER BY branch_name
+    `;
+    return NextResponse.json({ user, branches });
+  } catch (err) {
+    console.error("GET /api/auth/login error:", err);
+    return NextResponse.json({ error: "โหลดข้อมูลผู้ใช้ไม่สำเร็จ" }, { status: 500 });
   }
 }

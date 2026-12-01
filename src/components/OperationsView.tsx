@@ -61,12 +61,14 @@ interface TechOption {
 }
 
 interface Props {
+  initialTab?: "calendar" | "board";
   user: AuthUser;
   selectedBranch: string;
   notify: (msg: string) => void;
 }
 
 export default function OperationsView({
+  initialTab = "board",
   user,
   selectedBranch,
   notify,
@@ -74,7 +76,7 @@ export default function OperationsView({
   const today = getBangkokDate();
   const nowObj = new Date();
 
-  const [subTab, setSubTab] = useState<"calendar" | "board">("board");
+  const [subTab, setSubTab] = useState<"calendar" | "board">(initialTab);
   const [boardTab, setBoardTab] = useState<
     "unmanaged" | "managed" | "delivered"
   >("unmanaged");
@@ -287,42 +289,42 @@ export default function OperationsView({
 
   return (
     <div className="space-y-6">
-      {/* สลับแท็บ 1.1 ปฏิทิน / 1.2 กระดานข้อมูลรถ */}
+      {/* สลับแท็บ 1.1 ปฏิทิน / กระดานข้อมูลรถ */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 inline-flex flex-wrap gap-1.5 shadow-2xs">
           <button
             onClick={() => setSubTab("calendar")}
             className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
               subTab === "calendar"
-                ? "bg-[#0076CE] text-white shadow-xs"
-                : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+                ? "bg-[#122546] text-white shadow-xs"
+                : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
             }`}
           >
             <CalendarDays className="w-4 h-4" />
-            1.1 ปฏิทิน &amp; กราฟประวัติรถ
+            ปฏิทินรถ
           </button>
           <button
             onClick={() => setSubTab("board")}
             className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
               subTab === "board"
-                ? "bg-[#0076CE] text-white shadow-xs"
-                : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+                ? "bg-[#122546] text-white shadow-xs"
+                : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
             }`}
           >
             <TableProperties className="w-4 h-4" />
-            1.2 กระดานข้อมูลรถ &amp; จัดการสถานี/ชิ้นส่วน
+            กระดานข้อมูลรถ &amp; จัดการสถานี/ชิ้นส่วน
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2.5 bg-white hover:bg-sky-50 text-[#0076CE] border border-sky-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="px-4 py-2.5 bg-white hover:bg-sky-50 text-[#122546] border border-sky-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
           >
             <Plus className="w-4 h-4" /> เปิดรับรถใหม่
           </button>
 
-          <label className="px-4 py-2.5 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
+          <label className="px-4 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer">
             <FileSpreadsheet className="w-4 h-4" />
             <span>
               {importing
@@ -354,7 +356,7 @@ export default function OperationsView({
                     setCalYear((y) => y - 1);
                   } else setCalMonth((m) => m - 1);
                 }}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-sky-50 text-[#0076CE] cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 hover:bg-sky-50 text-[#122546] cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -368,7 +370,7 @@ export default function OperationsView({
                     setCalYear((y) => y + 1);
                   } else setCalMonth((m) => m + 1);
                 }}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-sky-50 text-[#0076CE] cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 hover:bg-sky-50 text-[#122546] cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -376,7 +378,7 @@ export default function OperationsView({
 
             <div className="flex flex-wrap items-center gap-4 text-xs font-semibold bg-sky-50/60 px-4 py-2 rounded-xl border border-sky-100">
               <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3.5 rounded-xs bg-[#0076CE] inline-block" />
+                <span className="w-3 h-3.5 rounded-xs bg-[#122546] inline-block" />
                 รถเข้าซ่อม (คลิกแท่งเพื่อดูรถ)
               </span>
               <span className="flex items-center gap-1.5">
@@ -384,7 +386,7 @@ export default function OperationsView({
                 เป้าซ่อมเสร็จ
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3.5 rounded-xs bg-[#00B8A9] inline-block" />
+                <span className="w-3 h-3.5 rounded-xs bg-[#2c4874] inline-block" />
                 ส่งมอบแล้ว
               </span>
             </div>
@@ -392,7 +394,7 @@ export default function OperationsView({
 
           <div className="overflow-x-auto">
             <div className="min-w-[760px]">
-              <div className="grid grid-cols-7 text-center text-xs font-bold uppercase bg-[#0076CE] text-white py-2.5 rounded-t-xl">
+              <div className="grid grid-cols-7 text-center text-xs font-bold uppercase bg-[#122546] text-white py-2.5 rounded-t-xl">
                 <div className="text-rose-100">อาทิตย์</div>
                 <div>จันทร์</div>
                 <div>อังคาร</div>
@@ -434,14 +436,14 @@ export default function OperationsView({
                       key={dateStr}
                       className={`bg-white min-h-[115px] p-2.5 flex flex-col justify-between hover:bg-sky-50/30 transition ${
                         dateStr === today
-                          ? "ring-2 ring-inset ring-[#0076CE]"
+                          ? "ring-2 ring-inset ring-[#122546]"
                           : ""
                       }`}
                     >
                       <span
                         className={`text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full ${
                           dateStr === today
-                            ? "bg-[#0076CE] text-white"
+                            ? "bg-[#122546] text-white"
                             : "text-slate-600"
                         }`}
                       >
@@ -460,10 +462,10 @@ export default function OperationsView({
                               }
                               className="flex flex-col items-center cursor-pointer"
                             >
-                              <span className="text-[10px] font-bold bg-[#0076CE] text-white px-1.5 rounded mb-1">
+                              <span className="text-[10px] font-bold bg-[#122546] text-white px-1.5 rounded mb-1">
                                 {inList.length}
                               </span>
-                              <div className="w-4 h-8 bg-[#0076CE] rounded-t-xs" />
+                              <div className="w-4 h-8 bg-[#122546] rounded-t-xs" />
                             </button>
                           )}
                           {targetList.length > 0 && (
@@ -492,10 +494,10 @@ export default function OperationsView({
                               }
                               className="flex flex-col items-center cursor-pointer"
                             >
-                              <span className="text-[10px] font-bold bg-[#00B8A9] text-white px-1.5 rounded mb-1">
+                              <span className="text-[10px] font-bold bg-[#2c4874] text-white px-1.5 rounded mb-1">
                                 {outList.length}
                               </span>
-                              <div className="w-4 h-8 bg-[#00B8A9] rounded-t-xs" />
+                              <div className="w-4 h-8 bg-[#2c4874] rounded-t-xs" />
                             </button>
                           )}
                         </div>
@@ -514,7 +516,7 @@ export default function OperationsView({
       )}
 
       {/* ========================================= */}
-      {/* 1.2 กระดานตารางข้อมูลรถ (3 แท็บสถานะ)      */}
+      {/* กระดานตารางข้อมูลรถ (3 แท็บสถานะ)      */}
       {/* ========================================= */}
       {subTab === "board" && (
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
@@ -535,7 +537,7 @@ export default function OperationsView({
                 onClick={() => setBoardTab("managed")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   boardTab === "managed"
-                    ? "bg-[#0076CE] text-white shadow-xs"
+                    ? "bg-[#122546] text-white shadow-xs"
                     : "bg-slate-50 text-slate-600 hover:bg-sky-50"
                 }`}
               >
@@ -546,7 +548,7 @@ export default function OperationsView({
                 onClick={() => setBoardTab("delivered")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   boardTab === "delivered"
-                    ? "bg-[#00B8A9] text-white shadow-xs"
+                    ? "bg-[#2c4874] text-white shadow-xs"
                     : "bg-slate-50 text-slate-600 hover:bg-sky-50"
                 }`}
               >
@@ -561,7 +563,7 @@ export default function OperationsView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="ค้นหา ทะเบียน / ERP ID / SA..."
-                className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-[#0076CE] w-60"
+                className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-[#122546] w-60"
               />
             </div>
           </div>
@@ -569,7 +571,7 @@ export default function OperationsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="bg-sky-50/70 text-[#0076CE] text-xs uppercase border-b border-sky-100">
+                <tr className="bg-sky-50/70 text-[#122546] text-xs uppercase border-b border-sky-100">
                   <th className="py-3.5 px-4">จัดการรถ</th>
                   <th className="py-3.5 px-4">ERP ID</th>
                   <th className="py-3.5 px-4">ทะเบียนรถ</th>
@@ -594,12 +596,12 @@ export default function OperationsView({
                               JSON.parse(JSON.stringify(job)) as VehicleJob
                             )
                           }
-                          className="px-3.5 py-1.5 bg-[#0076CE] hover:bg-sky-700 text-white rounded-xl text-xs font-semibold shadow-2xs transition cursor-pointer"
+                          className="px-3.5 py-1.5 bg-[#122546] hover:bg-sky-700 text-white rounded-xl text-xs font-semibold shadow-2xs transition cursor-pointer"
                         >
                           จัดการรถ
                         </button>
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#0076CE]">
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#122546]">
                         {job.erp_job_id}
                       </td>
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
@@ -628,7 +630,7 @@ export default function OperationsView({
                               key={p.id ?? idx}
                               className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
                                 p.part_category === "main"
-                                  ? "bg-sky-50 text-[#0076CE]"
+                                  ? "bg-sky-50 text-[#122546]"
                                   : "bg-amber-50 text-amber-700"
                               }`}
                             >
@@ -673,7 +675,7 @@ export default function OperationsView({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
           >
-            <div className="bg-[#0076CE] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#122546] text-white px-6 py-4 flex items-center justify-between">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <ClipboardList className="w-5 h-5" />
                 {calPopup.title}
@@ -692,7 +694,7 @@ export default function OperationsView({
                   className="p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
                 >
                   <div>
-                    <span className="font-mono font-bold text-[#0076CE] mr-2">
+                    <span className="font-mono font-bold text-[#122546] mr-2">
                       {j.license_plate}
                     </span>
                     <span className="font-semibold text-slate-800">
@@ -708,7 +710,7 @@ export default function OperationsView({
                       setCalPopup(null);
                       setEditingJob(JSON.parse(JSON.stringify(j)) as VehicleJob);
                     }}
-                    className="px-3.5 py-1.5 bg-[#0076CE] text-white rounded-lg text-xs font-semibold cursor-pointer"
+                    className="px-3.5 py-1.5 bg-[#122546] text-white rounded-lg text-xs font-semibold cursor-pointer"
                   >
                     จัดการรถ
                   </button>
@@ -730,7 +732,7 @@ export default function OperationsView({
             onSubmit={handleCreateJob}
             className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden"
           >
-            <div className="bg-[#0076CE] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#122546] text-white px-6 py-4 flex items-center justify-between">
               <h3 className="font-bold text-base">เปิดใบงานรับรถเข้าซ่อมใหม่</h3>
               <button
                 type="button"
@@ -844,7 +846,7 @@ export default function OperationsView({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                className="px-5 py-2 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-xl text-xs font-bold cursor-pointer"
               >
                 บันทึกรถเข้าอู่
               </button>
@@ -865,7 +867,7 @@ export default function OperationsView({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
           >
-            <div className="bg-[#0076CE] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#122546] text-white px-6 py-4 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-lg">
                   จัดการรถ: {editingJob.license_plate} ({editingJob.brand || "-"}{" "}
@@ -901,7 +903,7 @@ export default function OperationsView({
                           is_delivered: e.target.checked,
                         })
                       }
-                      className="accent-[#00B8A9]"
+                      className="accent-[#2c4874]"
                     />
                     ยืนยัน &ldquo;ส่งมอบรถให้ลูกค้าแล้ว&rdquo;
                   </label>
@@ -923,8 +925,8 @@ export default function OperationsView({
                         }
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
                           active
-                            ? "bg-[#0076CE] text-white border-[#0076CE] shadow-xs"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0076CE]"
+                            ? "bg-[#122546] text-white border-[#122546] shadow-xs"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#122546]"
                         }`}
                       >
                         {st}
@@ -961,7 +963,7 @@ export default function OperationsView({
                     <button
                       type="button"
                       onClick={handleAddPartRow}
-                      className="px-3.5 py-1.5 bg-[#0076CE] text-white rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[#122546] text-white rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" /> เพิ่มชิ้นงาน
                     </button>
@@ -971,7 +973,7 @@ export default function OperationsView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="bg-sky-50/70 text-[#0076CE] uppercase">
+                      <tr className="bg-sky-50/70 text-[#122546] uppercase">
                         <th className="py-2.5 px-3">ชื่อชิ้นส่วน</th>
                         <th className="py-2.5 px-3">ประเภท</th>
                         <th className="py-2.5 px-3">สถานีของชิ้นงาน</th>
@@ -991,7 +993,7 @@ export default function OperationsView({
                             <span
                               className={`px-2 py-0.5 rounded-md font-bold ${
                                 part.part_category === "main"
-                                  ? "bg-sky-50 text-[#0076CE]"
+                                  ? "bg-sky-50 text-[#122546]"
                                   : "bg-amber-50 text-amber-700"
                               }`}
                             >
@@ -1125,7 +1127,7 @@ export default function OperationsView({
                 type="button"
                 disabled={savingManage}
                 onClick={handleSaveManageJob}
-                className="px-6 py-2 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
+                className="px-6 py-2 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
               >
                 {savingManage ? "กำลังบันทึก..." : "บันทึกการจัดการรถ"}
               </button>

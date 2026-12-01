@@ -1,16 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
 import { getBangkokDate } from "@/lib/helpers";
 
 export async function GET(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    const globalAccess = isGlobalAdmin(viewer.role);
+    if (!globalAccess && !viewer.branch_id) {
+      return NextResponse.json({ error: "บัญชีนี้ยังไม่ได้กำหนดสาขา" }, { status: 403 });
+    }
     const sp = req.nextUrl.searchParams;
     const branchParam = sp.get("branch_id") || "ALL";
     const startDate = sp.get("start_date") || "";
     const endDate = sp.get("end_date") || "";
     const today = getBangkokDate();
 
-    const branchFilter = branchParam !== "ALL" ? Number(branchParam) : null;
+    const branchFilter = globalAccess ? (branchParam !== "ALL" ? Number(branchParam) : null) : viewer.branch_id;
 
     const jobsRows = await sql`
       SELECT
@@ -207,6 +214,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    const globalAccess = isGlobalAdmin(viewer.role);
+    if (!globalAccess && !viewer.branch_id) {
+      return NextResponse.json({ error: "บัญชีนี้ยังไม่ได้กำหนดสาขา" }, { status: 403 });
+    }
     const body = await req.json();
     const today = getBangkokDate();
 
@@ -217,7 +230,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "กรุณาระบุทะเบียนรถ" }, { status: 400 });
       }
 
-      let branchId = body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null;
+      let branchId = globalAccess ? (body.branch_id && body.branch_id !== "ALL" ? Number(body.branch_id) : null) : viewer.branch_id;
       if (!branchId) {
         const [firstBranch] = await sql`SELECT id FROM branches ORDER BY id ASC LIMIT 1`;
         branchId = Number(firstBranch?.id || 1);
@@ -271,6 +284,11 @@ export async function POST(req: NextRequest) {
     // 2. บันทึกหน้า "จัดการรถ" (สถานีตัวรถ + ตารางชิ้นงานและช่างผู้รับผิดชอบ)
     if (body.action === "manage_job") {
       const jobId = Number(body.id);
+      const [allowedJob] = await sql`
+        SELECT id FROM repair_jobs WHERE id = ${jobId}
+          AND (${globalAccess} OR branch_id = ${viewer.branch_id})
+      `;
+      if (!allowedJob) return NextResponse.json({ error: "ไม่พบใบงานในสาขาที่เข้าถึงได้" }, { status: 404 });
       const isDelivered = Boolean(body.is_delivered);
       const currentStation = isDelivered
         ? "12.รอส่งมอบ"
@@ -280,7 +298,7 @@ export async function POST(req: NextRequest) {
         : String(body.job_status || "10.กำลังซ่อม");
       const actualFinishDate = body.actual_finish_date || (isDelivered ? today : null);
       const deliveredDate = isDelivered ? body.delivered_date || today : null;
-      const changedBy = body.changed_by ? Number(body.changed_by) : null;
+      const changedBy = viewer.id;
 
       await sql`
         UPDATE repair_jobs

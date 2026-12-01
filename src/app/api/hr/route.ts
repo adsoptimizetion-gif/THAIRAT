@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     const branches = await sql`
       SELECT id, branch_code, branch_name, lat, lng, radius_meters
       FROM branches
-      WHERE is_active = TRUE
+      WHERE is_active = TRUE AND (${globalView} OR id = ${user.branch_id})
       ORDER BY id ASC
     `;
 
@@ -110,7 +110,14 @@ export async function GET(req: NextRequest) {
         `
       : [];
 
+    const myAttendance = await sql`
+      SELECT id, work_date::text, check_in_at, check_out_at, status
+      FROM attendance WHERE user_id = ${user.id}
+      ORDER BY work_date DESC LIMIT 31
+    `;
+
     return NextResponse.json({
+      myAttendance,
       currentUser: user,
       canManage,
       date: workDate,
@@ -139,8 +146,35 @@ export async function POST(req: NextRequest) {
     const canManage = isManagerOrHR(user.role);
 
     // 1) จัดการพนักงาน (เฉพาะ Manager/HR)
+    if (action === "check_out") {
+      const [record] = await sql`
+        UPDATE attendance SET check_out_at = COALESCE(check_out_at, NOW())
+        WHERE work_date = (NOW() AT TIME ZONE 'Asia/Bangkok')::date AND user_id = ${user.id}
+          AND check_in_at IS NOT NULL AND status IN ('present', 'late')
+        RETURNING id, check_out_at
+      `;
+      if (!record) {
+        return NextResponse.json({ error: "วันนี้ยังไม่มีรายการเช็กอินที่ใช้เช็กเอาต์ได้" }, { status: 400 });
+      }
+      return NextResponse.json({ record });
+    }
+
+    if (action === "update_branch_radius") {
+      const branchId = Number(body.branch_id);
+      const radius = Number(body.radius_meters);
+      if (!canManage || (!isGlobalAdmin(user.role) && user.branch_id !== branchId)) {
+        return NextResponse.json({ error: "ไม่มีสิทธิ์ตั้งค่าสาขานี้" }, { status: 403 });
+      }
+      if (!Number.isSafeInteger(radius) || radius < 1) {
+        return NextResponse.json({ error: "รัศมีต้องเป็นจำนวนเต็มบวก" }, { status: 400 });
+      }
+      const [branch] = await sql`UPDATE branches SET radius_meters = ${radius} WHERE id = ${branchId} RETURNING id, radius_meters`;
+      if (!branch) return NextResponse.json({ error: "ไม่พบสาขา" }, { status: 404 });
+      return NextResponse.json({ branch });
+    }
+
     if (action === "upsert_employee") {
-      if (!canManage) {
+      if (!isGlobalAdmin(user.role)) {
         return NextResponse.json({ error: "ระดับพนักงานไม่มีสิทธิ์จัดการรายชื่อพนักงาน" }, { status: 403 });
       }
       const { employee_code, username, password, full_name, role, department, branch_id } = body;

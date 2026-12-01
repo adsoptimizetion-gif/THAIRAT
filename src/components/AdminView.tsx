@@ -162,8 +162,8 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
           onClick={() => setSubTab("branches")}
           className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
             subTab === "branches"
-              ? "bg-[#0076CE] text-white shadow-xs"
-              : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+              ? "bg-[#122546] text-white shadow-xs"
+              : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
           }`}
         >
           <Building2 className="w-4 h-4" />
@@ -173,8 +173,8 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
           onClick={() => setSubTab("users")}
           className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
             subTab === "users"
-              ? "bg-[#0076CE] text-white shadow-xs"
-              : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+              ? "bg-[#122546] text-white shadow-xs"
+              : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
           }`}
         >
           <Users className="w-4 h-4" />
@@ -200,7 +200,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                   ระบุตัวเลข Latitude / Longitude เพื่อใช้ตรวจรัศมีเช็กอิน
                 </p>
               </div>
-              <MapPin className="w-5 h-5 text-[#0076CE]" />
+              <MapPin className="w-5 h-5 text-[#122546]" />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -215,7 +215,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                   onChange={(e) =>
                     setBranchForm({ ...branchForm, branch_code: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
                 />
               </div>
               <div>
@@ -229,21 +229,21 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                   onChange={(e) =>
                     setBranchForm({ ...branchForm, branch_name: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
                 />
               </div>
             </div>
 
             <div className="bg-sky-50/60 border border-sky-100 rounded-xl p-3.5 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#0076CE]">
+                <span className="text-xs font-bold text-[#122546]">
                   พิกัด GPS ของสาขา
                 </span>
                 <button
                   type="button"
                   onClick={fillCurrentLocation}
                   disabled={loadingGps}
-                  className="text-xs font-semibold text-[#0076CE] hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[#122546] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   {loadingGps ? "กำลังดึงพิกัด..." : "ดึงพิกัดที่ฉันยืนอยู่ตอนนี้"}
@@ -264,7 +264,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                     onChange={(e) =>
                       setBranchForm({ ...branchForm, lat: e.target.value })
                     }
-                    className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:border-[#0076CE] outline-none"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:border-[#122546] outline-none"
                   />
                 </div>
                 <div>
@@ -280,7 +280,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                     onChange={(e) =>
                       setBranchForm({ ...branchForm, lng: e.target.value })
                     }
-                    className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:border-[#0076CE] outline-none"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:border-[#122546] outline-none"
                   />
                 </div>
               </div>
@@ -298,7 +298,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                   onChange={(e) =>
                     setBranchForm({ ...branchForm, radius_meters: e.target.value })
                   }
-                  className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                  className="w-full bg-white px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#122546] outline-none"
                 />
               </div>
             </div>
@@ -306,7 +306,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="flex-1 py-2.5 bg-[#00B8A9] hover:bg-teal-600 text-white font-semibold rounded-xl text-sm shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white font-semibold rounded-xl text-sm shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Check className="w-4 h-4" />
                 {branchForm.id ? "อัปเดตสาขา" : "บันทึกข้อมูลสาขา"}
@@ -342,7 +342,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 text-[#0076CE] text-xs uppercase border-b border-sky-100">
+                  <tr className="bg-sky-50/70 text-[#122546] text-xs uppercase border-b border-sky-100">
                     <th className="py-3.5 px-4">รหัส</th>
                     <th className="py-3.5 px-4">ชื่อสาขา</th>
                     <th className="py-3.5 px-4">ละติจูด (Lat) / ลองจิจูด (Lng)</th>
@@ -353,7 +353,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 <tbody className="divide-y divide-slate-100">
                   {branches.map((b) => (
                     <tr key={b.id} className="hover:bg-sky-50/30 transition">
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#0076CE]">
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#122546]">
                         {b.branch_code}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-800">
@@ -369,7 +369,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                               href={`https://www.google.com/maps?q=${b.lat},${b.lng}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[#0076CE] hover:underline inline-flex items-center gap-0.5"
+                              className="text-[#122546] hover:underline inline-flex items-center gap-0.5"
                               title="เปิดดูหมุดใน Google Maps"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -396,7 +396,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                               radius_meters: String(b.radius_meters ?? 1000),
                             })
                           }
-                          className="px-3 py-1.5 rounded-lg border border-sky-200 text-[#0076CE] hover:bg-sky-50 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg border border-sky-200 text-[#122546] hover:bg-sky-50 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" /> แก้ไขพิกัด
                         </button>
@@ -421,7 +421,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-[#0076CE]" />
+                <UserPlus className="w-5 h-5 text-[#122546]" />
                 {userForm.id ? "แก้ไขข้อมูลพนักงาน" : "สร้างยูเซอร์ใหม่ให้พนักงาน"}
               </h3>
             </div>
@@ -434,7 +434,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, employee_code: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
               />
               <input
                 required
@@ -443,7 +443,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, username: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
               />
               <input
                 required={!userForm.id}
@@ -454,7 +454,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, password: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
               />
               <input
                 required
@@ -463,7 +463,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, full_name: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-[#122546] outline-none"
               />
 
               <select
@@ -471,7 +471,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, role: e.target.value as Role })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#122546] outline-none"
               >
                 <option value="staff">พนักงาน / ช่าง (Staff)</option>
                 <option value="supervisor">หัวหน้างาน (Supervisor)</option>
@@ -485,7 +485,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, department: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#122546] outline-none"
               >
                 <option value="บริหาร">บริหาร / ธุรการ</option>
                 <option value="SA">SA รับรถ</option>
@@ -502,7 +502,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 onChange={(e) =>
                   setUserForm({ ...userForm, branch_id: e.target.value })
                 }
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#0076CE] outline-none"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:border-[#122546] outline-none"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={String(b.id)}>
@@ -514,7 +514,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-[#00B8A9] hover:bg-teal-600 text-white font-semibold rounded-xl text-sm shadow-xs transition cursor-pointer"
+                  className="flex-1 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white font-semibold rounded-xl text-sm shadow-xs transition cursor-pointer"
                 >
                   {userForm.id ? "อัปเดตยูเซอร์" : "บันทึกยูเซอร์"}
                 </button>
@@ -548,7 +548,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 text-[#0076CE] text-xs uppercase border-b border-sky-100">
+                  <tr className="bg-sky-50/70 text-[#122546] text-xs uppercase border-b border-sky-100">
                     <th className="py-3.5 px-4">รหัส</th>
                     <th className="py-3.5 px-4">Username</th>
                     <th className="py-3.5 px-4">ชื่อ - นามสกุล</th>
@@ -561,7 +561,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                 <tbody className="divide-y divide-slate-100">
                   {users.map((u) => (
                     <tr key={u.id} className="hover:bg-sky-50/30 transition">
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#0076CE]">
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#122546]">
                         {u.employee_code}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs">{u.username}</td>
@@ -569,7 +569,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                         {u.full_name}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className="px-2.5 py-1 rounded-full bg-sky-50 text-[#0076CE] text-xs font-semibold">
+                        <span className="px-2.5 py-1 rounded-full bg-sky-50 text-[#122546] text-xs font-semibold">
                           {ROLE_LABELS[u.role]}
                         </span>
                       </td>
@@ -597,7 +597,7 @@ export default function AdminView({ onBranchesChange, notify }: Props) {
                               ),
                             })
                           }
-                          className="px-3 py-1 rounded-lg border border-sky-200 text-[#0076CE] hover:bg-sky-50 text-xs font-semibold cursor-pointer"
+                          className="px-3 py-1 rounded-lg border border-sky-200 text-[#122546] hover:bg-sky-50 text-xs font-semibold cursor-pointer"
                         >
                           แก้ไข
                         </button>

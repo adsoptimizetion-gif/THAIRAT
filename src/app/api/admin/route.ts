@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
 
 export async function GET() {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer || !isGlobalAdmin(viewer.role)) {
+      return NextResponse.json({ error: "สงวนสิทธิ์สำหรับผู้ดูแลระบบ" }, { status: 403 });
+    }
     const branches = await sql`
       SELECT id, branch_code, branch_name, lat, lng, radius_meters, is_active
       FROM branches
@@ -36,6 +41,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer || !isGlobalAdmin(viewer.role)) {
+      return NextResponse.json({ error: "สงวนสิทธิ์สำหรับผู้ดูแลระบบ" }, { status: 403 });
+    }
     const body = await req.json();
 
     // 1. บันทึก / แก้ไขข้อมูลสาขาและพิกัด Lat-Lng

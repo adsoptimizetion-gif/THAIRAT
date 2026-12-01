@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { sql } from "@/lib/db";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
 
 function parseExcelDate(val: unknown): string | null {
   if (!val) return null;
@@ -37,21 +38,26 @@ function splitParts(raw: unknown): string[] {
 
 export async function POST(req: NextRequest) {
   try {
+    const viewer = await getSessionUser();
+    if (!viewer) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    const globalAccess = isGlobalAdmin(viewer.role);
+    if (!globalAccess && !viewer.branch_id) {
+      return NextResponse.json({ error: "บัญชีนี้ยังไม่ได้กำหนดสาขา" }, { status: 403 });
+    }
     const formData = await req.formData();
     const file = formData.get("file");
     const rawBranchId = String(formData.get("branch_id") || "");
-    const rawUserId = String(formData.get("user_id") || "");
 
     if (!file || !(file instanceof File)) {
       return NextResponse.json({ error: "กรุณาเลือกไฟล์ Excel (.xlsx)" }, { status: 400 });
     }
 
-    let branchId = rawBranchId && rawBranchId !== "ALL" ? Number(rawBranchId) : null;
+    let branchId = globalAccess ? (rawBranchId && rawBranchId !== "ALL" ? Number(rawBranchId) : null) : viewer.branch_id;
     if (!branchId) {
       const [hq] = await sql`SELECT id FROM branches ORDER BY id ASC LIMIT 1`;
       branchId = Number(hq?.id || 1);
     }
-    const importedBy = rawUserId ? Number(rawUserId) : null;
+    const importedBy = viewer.id;
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const wb = XLSX.read(buffer, { type: "buffer" });
@@ -110,9 +116,10 @@ export async function POST(req: NextRequest) {
       const remarks = String(row["หมายเหตุ"] || "").trim() || null;
 
       const [existing] = await sql`
-        SELECT id FROM repair_jobs WHERE erp_job_id = ${erpJobId} LIMIT 1
+        SELECT id, branch_id FROM repair_jobs WHERE erp_job_id = ${erpJobId} LIMIT 1
       `;
 
+      if (existing && Number(existing.branch_id) !== branchId) continue;
       if (existing) {
         // อัปเดตเฉพาะข้อมูลอ้างอิงจาก ERP โดยไม่ทับสถานีและชิ้นงานที่จัดการไว้แล้วในระบบเรา
         await sql`

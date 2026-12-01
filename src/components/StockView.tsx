@@ -161,8 +161,8 @@ export default function StockView({
             onClick={() => setSubTab("balance")}
             className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
               subTab === "balance"
-                ? "bg-[#0076CE] text-white shadow-xs"
-                : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+                ? "bg-[#122546] text-white shadow-xs"
+                : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -175,8 +175,8 @@ export default function StockView({
             }}
             className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
               subTab === "in"
-                ? "bg-[#0076CE] text-white shadow-xs"
-                : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+                ? "bg-[#122546] text-white shadow-xs"
+                : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
             }`}
           >
             <ArrowDownToLine className="w-4 h-4" />
@@ -189,8 +189,8 @@ export default function StockView({
             }}
             className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
               subTab === "out"
-                ? "bg-[#0076CE] text-white shadow-xs"
-                : "text-slate-600 hover:bg-sky-50 hover:text-[#0076CE]"
+                ? "bg-[#122546] text-white shadow-xs"
+                : "text-slate-600 hover:bg-sky-50 hover:text-[#122546]"
             }`}
           >
             <ArrowUpFromLine className="w-4 h-4" />
@@ -200,7 +200,7 @@ export default function StockView({
 
         <button
           onClick={() => setShowAddSku((v) => !v)}
-          className="px-4 py-2.5 bg-[#00B8A9] hover:bg-teal-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+          className="px-4 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
         >
           <Plus className="w-4 h-4" /> เพิ่มรหัสอะไหล่/วัสดุใหม่
         </button>
@@ -212,7 +212,7 @@ export default function StockView({
           onSubmit={handleCreateSku}
           className="bg-white rounded-2xl border border-sky-200 p-6 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
         >
-          <div className="sm:col-span-2 lg:col-span-6 font-bold text-sm text-[#0076CE]">
+          <div className="sm:col-span-2 lg:col-span-6 font-bold text-sm text-[#122546]">
             ลงทะเบียนรายการอะไหล่ / วัสดุสิ้นเปลืองใหม่
           </div>
           <input
@@ -244,7 +244,7 @@ export default function StockView({
           />
           <button
             type="submit"
-            className="bg-[#0076CE] hover:bg-sky-700 text-white font-semibold rounded-xl px-4 py-2 text-sm cursor-pointer"
+            className="bg-[#122546] hover:bg-sky-700 text-white font-semibold rounded-xl px-4 py-2 text-sm cursor-pointer"
           >
             บันทึกเข้าคลัง
           </button>
@@ -257,7 +257,7 @@ export default function StockView({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="bg-sky-50/70 text-[#0076CE] text-xs uppercase border-b border-sky-100">
+                <tr className="bg-sky-50/70 text-[#122546] text-xs uppercase border-b border-sky-100">
                   <th className="py-3.5 px-4">รหัสอะไหล่</th>
                   <th className="py-3.5 px-4">ชื่อรายการ</th>
                   <th className="py-3.5 px-4">สาขา</th>
@@ -271,7 +271,7 @@ export default function StockView({
                   const isLow = it.stock_qty <= it.min_stock_qty;
                   return (
                     <tr key={it.branch_stock_id} className="hover:bg-sky-50/30">
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#0076CE]">
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#122546]">
                         {it.part_code}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-800">
@@ -321,7 +321,7 @@ export default function StockView({
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <ArrowRightLeft className="w-5 h-5 text-[#0076CE]" />
+              <ArrowRightLeft className="w-5 h-5 text-[#122546]" />
               {subTab === "in"
                 ? "บันทึกรับของเข้าคลัง / คืนอะไหล่เหลือใช้"
                 : "บันทึกเบิกอะไหล่ใช้งาน (ผูกทะเบียนรถ) / โอนย้ายสาขา"}
@@ -470,7 +470,7 @@ export default function StockView({
 
           <button
             type="submit"
-            className="px-6 py-2.5 bg-[#00B8A9] hover:bg-teal-600 text-white font-bold rounded-xl text-sm shadow-xs transition cursor-pointer"
+            className="px-6 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white font-bold rounded-xl text-sm shadow-xs transition cursor-pointer"
           >
             ยืนยันบันทึกรายการสต๊อก
           </button>
@@ -485,7 +485,7 @@ export default function StockView({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-sky-50/70 text-[#0076CE] uppercase">
+              <tr className="bg-sky-50/70 text-[#122546] uppercase">
                 <th className="py-3 px-4">ประเภท</th>
                 <th className="py-3 px-4">รายการ</th>
                 <th className="py-3 px-4 text-center">จำนวน</th>
@@ -502,7 +502,7 @@ export default function StockView({
                       className={`px-2 py-0.5 rounded-full font-bold ${
                         t.tx_type === "in" || t.tx_type === "return"
                           ? "bg-teal-50 text-teal-700"
-                          : "bg-sky-50 text-[#0076CE]"
+                          : "bg-sky-50 text-[#122546]"
                       }`}
                     >
                       {t.tx_type === "in" && "รับเข้า"}
@@ -521,7 +521,7 @@ export default function StockView({
                     {t.branch_name}
                     {t.target_branch_name ? ` → ${t.target_branch_name}` : ""}
                   </td>
-                  <td className="py-3 px-4 font-mono font-bold text-[#0076CE]">
+                  <td className="py-3 px-4 font-mono font-bold text-[#122546]">
                     {t.license_plate || "-"}
                   </td>
                   <td className="py-3 px-4 text-slate-500">
