@@ -289,7 +289,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "manage_job") {
       const jobId = Number(body.id);
       const [allowedJob] = await sql`
-        SELECT id, branch_id FROM repair_jobs WHERE id = ${jobId}
+        SELECT id, branch_id, check_in_date::text FROM repair_jobs WHERE id = ${jobId}
           AND (${globalAccess} OR branch_id = ${viewer.branch_id})
       `;
       if (!allowedJob) return NextResponse.json({ error: "ไม่พบใบงานในสาขาที่เข้าถึงได้" }, { status: 404 });
@@ -306,6 +306,13 @@ export async function POST(req: NextRequest) {
           !Number.isFinite(Date.parse(deliveredDate)) || new Date(deliveredDate).toISOString().slice(0, 10) !== deliveredDate ||
           deliveredDate > today)) {
         return NextResponse.json({ error: "กรุณาระบุวันที่ส่งมอบที่ถูกต้องและไม่เกินวันนี้" }, { status: 400 });
+      }
+      const checkInDate = body.check_in_date === undefined ? allowedJob.check_in_date : (body.check_in_date || null);
+      const targetFinishDate = body.target_finish_date || null;
+      const validDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+      if ((checkInDate !== null && !validDate(checkInDate)) || (targetFinishDate !== null && !validDate(targetFinishDate))) {
+        return NextResponse.json({ error: "กรุณาตรวจวันที่รถเข้าและวันที่เป้าซ่อมเสร็จ" }, { status: 400 });
       }
       const changedBy = viewer.id;
 
@@ -345,7 +352,8 @@ export async function POST(req: NextRequest) {
         SET
           current_station = ${currentStation},
           job_status = ${jobStatus},
-          target_finish_date = ${body.target_finish_date || null}::date,
+          check_in_date = ${checkInDate}::date,
+          target_finish_date = ${targetFinishDate}::date,
           actual_finish_date = ${actualFinishDate}::date,
           delivered_date = ${deliveredDate}::date,
           remarks = ${body.remarks || null},
