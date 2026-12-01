@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getBangkokDate, getBangkokTime } from "@/lib/helpers";
 import { DEVICE_COOKIE, getSessionUser, isGlobalAdmin, isManagerOrHR } from "@/lib/auth";
 
 function calcDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "กรุณาเข้าสู่ระบบก่อน" }, { status: 401 });
     }
 
-    const workDate = req.nextUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+    const workDate = req.nextUrl.searchParams.get("date") || getBangkokDate();
     const canManage = isManagerOrHR(user.role);
     const globalView = isGlobalAdmin(user.role);
 
@@ -142,7 +143,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const action = String(body.action || "gps_checkin");
-    const deviceId = req.cookies.get(DEVICE_COOKIE)?.value || String(body.device_id || "") || null;
+    const deviceId = req.cookies.get(DEVICE_COOKIE)?.value || null;
     const canManage = isManagerOrHR(user.role);
 
     // 1) จัดการพนักงาน (เฉพาะ Manager/HR)
@@ -213,7 +214,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "ระดับพนักงานไม่สามารถลงเวลาด้วยมือให้ผู้อื่นหรือแก้เวลาได้" }, { status: 403 });
       }
       const targetUserId = Number(body.user_id || user.id);
-      const workDate = body.work_date || new Date().toISOString().slice(0, 10);
+      const workDate = body.work_date || getBangkokDate();
       const status = body.status as "present" | "late" | "leave" | "absent";
       const reason = String(body.reason ?? "").trim();
 
@@ -225,25 +226,42 @@ export async function POST(req: NextRequest) {
       }
 
       const [targetUser] = await sql`SELECT id, branch_id FROM users WHERE id = ${targetUserId} LIMIT 1`;
-      if (!targetUser) {
+      if (!targetUser || (!isGlobalAdmin(user.role) && targetUser.branch_id !== user.branch_id)) {
         return NextResponse.json({ error: "ไม่พบข้อมูลพนักงาน" }, { status: 404 });
       }
 
+      const inTime = String(body.check_in_time || "");
+      const outTime = String(body.check_out_time || "");
+      const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate) ||
+          (inTime && !clock.test(inTime)) || (outTime && !clock.test(outTime)) ||
+          (inTime && outTime && inTime > outTime)) {
+        return NextResponse.json({ error: "กรุณาตรวจวันที่และเวลาเข้าออก" }, { status: 400 });
+      }
+      const checkIn = inTime ? `${workDate}T${inTime}:00+07:00` : null;
+      const checkOut = outTime ? `${workDate}T${outTime}:00+07:00` : null;
       const [saved] = await sql`
-        INSERT INTO attendance (
-          work_date, user_id, branch_id, check_in_at, status, entry_mode, reason, approved_by, device_id
+        WITH previous AS MATERIALIZED (
+          SELECT * FROM attendance WHERE work_date = ${workDate}::date AND user_id = ${targetUserId}
+        ), saved AS (
+          INSERT INTO attendance (
+            work_date, user_id, branch_id, check_in_at, check_out_at, status, entry_mode, reason, approved_by
+          )
+          VALUES (
+            ${workDate}::date, ${targetUserId}, ${targetUser.branch_id}, ${checkIn}::timestamptz,
+            ${checkOut}::timestamptz, ${status}, 'manual', ${reason}, ${user.id}
+          )
+          ON CONFLICT (work_date, user_id) DO UPDATE SET
+            check_in_at = COALESCE(EXCLUDED.check_in_at, attendance.check_in_at),
+            check_out_at = COALESCE(EXCLUDED.check_out_at, attendance.check_out_at),
+            status = EXCLUDED.status, entry_mode = 'manual', reason = EXCLUDED.reason,
+            approved_by = EXCLUDED.approved_by, updated_at = NOW()
+          RETURNING *
+        ), audit AS (
+          INSERT INTO attendance_change_log (attendance_id, changed_by, reason, before_record, after_record)
+          SELECT saved.id, ${user.id}, ${reason}, (SELECT to_jsonb(previous) FROM previous), to_jsonb(saved) FROM saved
         )
-        VALUES (
-          ${workDate}::date, ${targetUserId}, ${targetUser.branch_id}, NOW(), ${status}, 'manual', ${reason}, ${user.id}, ${deviceId}
-        )
-        ON CONFLICT (work_date, user_id) DO UPDATE SET
-          status = EXCLUDED.status,
-          entry_mode = 'manual',
-          reason = EXCLUDED.reason,
-          approved_by = ${user.id},
-          device_id = COALESCE(${deviceId}, attendance.device_id),
-          updated_at = NOW()
-        RETURNING *
+        SELECT * FROM saved
       `;
       return NextResponse.json({ ok: true, record: saved });
     }
@@ -281,11 +299,13 @@ export async function POST(req: NextRequest) {
       const [updated] = await sql`
         UPDATE leave_requests
         SET status = ${decision}, reviewed_by = ${user.id}, reviewed_at = NOW()
-        WHERE id = ${leaveId}
+        WHERE id = ${leaveId} AND status = 'pending'
+          AND (${isGlobalAdmin(user.role)} OR branch_id = ${user.branch_id})
         RETURNING *
       `;
 
-      if (updated && decision === "approved") {
+      if (!updated) return NextResponse.json({ error: "ไม่พบคำขอที่รออนุมัติในสาขานี้" }, { status: 404 });
+      if (decision === "approved") {
         await sql`
           INSERT INTO attendance (work_date, user_id, branch_id, status, entry_mode, reason, approved_by)
           SELECT d::date, ${updated.user_id}, ${updated.branch_id}, 'leave', 'manual', ${updated.reason}, ${user.id}
@@ -305,7 +325,7 @@ export async function POST(req: NextRequest) {
     // 5) เช็กอินด้วยตำแหน่ง (ตรวจรัศมีสาขา เช่น 1000 เมตร)
     const lat = Number(body.lat);
     const lng = Number(body.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (body.lat == null || body.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       return NextResponse.json({ error: "ไม่พบพิกัดตำแหน่งปัจจุบัน" }, { status: 400 });
     }
 
@@ -313,7 +333,7 @@ export async function POST(req: NextRequest) {
       ? await sql`SELECT id, lat, lng, radius_meters FROM branches WHERE id = ${user.branch_id} LIMIT 1`
       : await sql`SELECT id, lat, lng, radius_meters FROM branches ORDER BY id ASC LIMIT 1`;
 
-    if (branches.length === 0) {
+    if (!user.branch_id || branches.length === 0 || branches[0].lat == null || branches[0].lng == null) {
       return NextResponse.json({ error: "ไม่พบข้อมูลพิกัดสาขา" }, { status: 400 });
     }
 
@@ -332,27 +352,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const workDate = new Date().toISOString().slice(0, 10);
+    const workDate = getBangkokDate();
+    const status = getBangkokTime() > "08:30" ? "late" : "present";
     const [saved] = await sql`
       INSERT INTO attendance (
         work_date, user_id, branch_id, check_in_at, status, entry_mode, lat, lng, distance_meters, device_id
       )
       VALUES (
-        ${workDate}::date, ${user.id}, ${b.id}, NOW(), 'present', 'gps', ${lat}, ${lng}, ${distance}, ${deviceId}
+        ${workDate}::date, ${user.id}, ${b.id}, NOW(), ${status}, 'gps', ${lat}, ${lng}, ${distance}, ${deviceId}
       )
       ON CONFLICT (work_date, user_id) DO UPDATE SET
         check_in_at = COALESCE(attendance.check_in_at, NOW()),
-        status = 'present',
+        status = EXCLUDED.status,
         entry_mode = 'gps',
         lat = ${lat},
         lng = ${lng},
         distance_meters = ${distance},
         device_id = COALESCE(${deviceId}, attendance.device_id),
         updated_at = NOW()
+      WHERE attendance.check_in_at IS NULL AND attendance.status <> 'leave'
       RETURNING *
     `;
 
-    return NextResponse.json({ ok: true, record: saved, distance_meters: distance });
+    if (!saved) return NextResponse.json({ error: "วันนี้มีรายการลงเวลาแล้ว" }, { status: 409 });
+    return NextResponse.json({ ok: true, record: saved, distance_meters: distance, radius_meters: radiusMeters });
   } catch (err) {
     console.error("POST /api/hr error:", err);
     return NextResponse.json({ error: "บันทึกการเช็กอินไม่สำเร็จ" }, { status: 500 });

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { getBangkokDate } from "@/lib/helpers";
 
 
 interface BranchItem {
@@ -78,11 +79,14 @@ export default function AttendancePanel() {
 
   const [manualUserId, setManualUserId] = useState("");
   const [manualStatus, setManualStatus] = useState<"present" | "late" | "leave" | "absent">("present");
+  const [manualDate, setManualDate] = useState(getBangkokDate);
+  const [manualIn, setManualIn] = useState("");
+  const [manualOut, setManualOut] = useState("");
   const [manualReason, setManualReason] = useState("");
 
   const [leaveType, setLeaveType] = useState("sick");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(getBangkokDate());
+  const [endDate, setEndDate] = useState(getBangkokDate());
   const [leaveReason, setLeaveReason] = useState("");
 
   const [empCode, setEmpCode] = useState("");
@@ -191,6 +195,9 @@ export default function AttendancePanel() {
         action: "manual_attendance",
         user_id: Number(manualUserId),
         status: manualStatus,
+        work_date: manualDate,
+        check_in_time: manualIn,
+        check_out_time: manualOut,
         reason: manualReason,
       }),
     });
@@ -377,6 +384,11 @@ export default function AttendancePanel() {
                     <option value="leave">ลา</option>
                     <option value="absent">ขาดงาน</option>
                   </select>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <label className="text-xs">วันที่<input required type="date" value={manualDate} onChange={(e) => setManualDate(e.target.value)} className="block w-full rounded-lg border border-slate-200 p-2" /></label>
+                    <label className="text-xs">เวลาเข้า<input type="time" value={manualIn} onChange={(e) => setManualIn(e.target.value)} className="block w-full rounded-lg border border-slate-200 p-2" /></label>
+                    <label className="text-xs">เวลาออก<input type="time" value={manualOut} onChange={(e) => setManualOut(e.target.value)} className="block w-full rounded-lg border border-slate-200 p-2" /></label>
+                  </div>
                   <input
                     required
                     placeholder="ระบุเหตุผลที่ลงเวลาด้วยมือ (บังคับ)"

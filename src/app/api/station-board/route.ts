@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getBangkokDate } from "@/lib/helpers";
 import { getSessionUser, isGlobalAdmin, isManagerOrHR } from "@/lib/auth";
 
 async function syncJobProgressText(jobId: number) {
@@ -14,12 +15,10 @@ async function syncJobProgressText(jobId: number) {
   const total = Number(counts?.total_steps ?? 0);
   const done = Number(counts?.done_steps ?? 0);
   const progressText = total === 0 ? "รอเลือกสถานี" : `เสร็จ ${done}/${total} จุดสถานี`;
-  const nextStatus = total > 0 && done === total ? "พร้อมส่งมอบ" : "กำลังซ่อม";
 
   await sql`
     UPDATE repair_jobs
     SET station_progress = ${progressText},
-        job_status = ${nextStatus},
         updated_at = NOW()
     WHERE id = ${jobId}
   `;
@@ -32,7 +31,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "กรุณาเข้าสู่ระบบก่อน" }, { status: 401 });
     }
 
-    const today = req.nextUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+    const today = req.nextUrl.searchParams.get("date") || getBangkokDate();
     const globalView = isGlobalAdmin(user.role);
     const canManage = isManagerOrHR(user.role);
 
@@ -62,7 +61,7 @@ export async function GET(req: NextRequest) {
           FROM users u
           LEFT JOIN attendance a ON a.user_id = u.id AND a.work_date = ${today}::date
           WHERE u.is_active = TRUE
-            AND (u.branch_id = ${user.branch_id} OR u.branch_id IS NULL)
+            AND u.branch_id = ${user.branch_id}
           ORDER BY u.id ASC
         `;
 
@@ -82,7 +81,7 @@ export async function GET(req: NextRequest) {
             brand, model, color, check_in_date::text, target_date::text,
             station_progress, job_status, remarks
           FROM repair_jobs
-          WHERE branch_id = ${user.branch_id} OR branch_id IS NULL
+          WHERE branch_id = ${user.branch_id}
           ORDER BY id DESC
           LIMIT 50
         `;
@@ -91,7 +90,7 @@ export async function GET(req: NextRequest) {
       SELECT p.id, p.repair_job_id, p.part_category, p.part_name, p.qty
       FROM job_board_parts p
       JOIN repair_jobs j ON j.id = p.repair_job_id
-      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id} OR j.branch_id IS NULL)
+      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id})
       ORDER BY p.id ASC
     `;
 
@@ -103,7 +102,7 @@ export async function GET(req: NextRequest) {
       JOIN stations st ON st.id = s.station_id
       JOIN job_board_parts p ON p.id = s.part_id
       JOIN repair_jobs j ON j.id = p.repair_job_id
-      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id} OR j.branch_id IS NULL)
+      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id})
       ORDER BY st.sort_order ASC, s.id ASC
     `;
 
@@ -116,7 +115,7 @@ export async function GET(req: NextRequest) {
       JOIN part_station_steps s ON s.id = pa.part_station_step_id
       JOIN job_board_parts p ON p.id = s.part_id
       JOIN repair_jobs j ON j.id = p.repair_job_id
-      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id} OR j.branch_id IS NULL)
+      WHERE (${globalView} = TRUE OR j.branch_id = ${user.branch_id})
       ORDER BY pa.id ASC
     `;
 
@@ -366,6 +365,14 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body.action || "");
     const canManage = isManagerOrHR(user.role);
+    const globalAccess = isGlobalAdmin(user.role);
+    const scopeJob = async (jobId: number) => {
+      const [job] = await sql`SELECT id FROM repair_jobs WHERE id = ${jobId}
+        AND (${globalAccess} OR branch_id = ${user.branch_id})`;
+      return Boolean(job);
+    };
+    const forbidden = () => NextResponse.json({ error: "ไม่มีสิทธิ์จัดการรายการนี้" }, { status: 403 });
+    if (["upsert_job", "add_part", "set_part_stations"].includes(action) && !canManage) return forbidden();
 
     // 1) เปิดใบงานรถใหม่ หรืออัปเดตตาม erp_job_id โดยไม่ทับสถานี/ผู้รับผิดชอบเดิม
     if (action === "upsert_job") {
@@ -390,6 +397,7 @@ export async function POST(req: NextRequest) {
         `;
         if (existing.length > 0) {
           jobId = Number(existing[0].id);
+          if (!(await scopeJob(jobId))) return forbidden();
           isDuplicateUpdated = true;
           // อัปเดตเฉพาะข้อมูลอ้างอิงรถ ไม่เขียนทับสถานะซ่อม/สถานี/KPI
           await sql`
@@ -454,6 +462,7 @@ export async function POST(req: NextRequest) {
     // 2) เพิ่มชิ้นงานใหม่ในรถคันที่เลือก
     if (action === "add_part") {
       const jobId = Number(body.repair_job_id);
+      if (!jobId || !(await scopeJob(jobId))) return forbidden();
       const partName = String(body.part_name ?? "").trim();
       const partCategory = body.part_category === "sub" ? "sub" : "main";
 
@@ -491,6 +500,7 @@ export async function POST(req: NextRequest) {
       }
 
       const jobId = Number(basePart.repair_job_id);
+      if (!(await scopeJob(jobId))) return forbidden();
       const targetParts = copyToAll
         ? await sql`SELECT id FROM job_board_parts WHERE repair_job_id = ${jobId}`
         : [{ id: partId }];
@@ -536,6 +546,15 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "ไม่พบรหัสสถานีของชิ้นงาน" }, { status: 400 });
       }
 
+      const [step] = await sql`
+        SELECT s.step_status, p.repair_job_id, j.branch_id
+        FROM part_station_steps s JOIN job_board_parts p ON p.id = s.part_id
+        JOIN repair_jobs j ON j.id = p.repair_job_id WHERE s.id = ${stepId}
+      `;
+      if (!step || !(await scopeJob(Number(step.repair_job_id)))) return forbidden();
+      if (step.step_status === "done") {
+        return NextResponse.json({ error: "งานที่ปิดแล้วต้องส่งแก้ก่อนเปลี่ยนผู้รับผิดชอบ" }, { status: 409 });
+      }
       const cleaned = rawAssignees
         .map((a) => ({
           user_id: Number(a.user_id),
@@ -544,7 +563,7 @@ export async function POST(req: NextRequest) {
         .filter((a) => Number.isFinite(a.user_id) && a.user_id > 0 && Number.isFinite(a.share_percent) && a.share_percent > 0);
 
       const totalPercent = cleaned.reduce((acc, item) => acc + item.share_percent, 0);
-      if (totalPercent > 100.01) {
+      if (cleaned.length !== rawAssignees.length || totalPercent > 100 + 1e-9) {
         return NextResponse.json(
           { error: `สัดส่วนผู้รับผิดชอบรวมกัน (${totalPercent}%) ต้องไม่เกิน 100%` },
           { status: 400 }
@@ -564,14 +583,24 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      await sql`DELETE FROM part_station_assignees WHERE part_station_step_id = ${stepId}`;
-
+      const [existing] = await sql`
+        SELECT COUNT(*)::int AS count FROM part_station_assignees WHERE part_station_step_id = ${stepId}
+      `;
+      if (!canManage && (Number(existing.count) > 0 || cleaned.length !== 1)) return forbidden();
       for (const item of cleaned) {
-        await sql`
+        const [tech] = await sql`SELECT id FROM users WHERE id = ${item.user_id}
+          AND is_active = TRUE AND branch_id IS NOT DISTINCT FROM ${step.branch_id}::int`;
+        if (!tech) return NextResponse.json({ error: "เลือกช่างที่อยู่สาขาของใบงาน" }, { status: 400 });
+      }
+
+      await sql.transaction([
+        sql`SELECT id FROM part_station_steps WHERE id = ${stepId} FOR UPDATE`,
+        sql`DELETE FROM part_station_assignees WHERE part_station_step_id = ${stepId}`,
+        ...cleaned.map((item) => sql`
           INSERT INTO part_station_assignees (part_station_step_id, user_id, share_percent, assigned_by)
           VALUES (${stepId}, ${item.user_id}, ${item.share_percent}, ${user.id})
-        `;
-      }
+        `),
+      ]);
 
       return NextResponse.json({ ok: true });
     }
@@ -596,12 +625,21 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "ไม่พบรายการสถานี" }, { status: 404 });
       }
 
+      if (!(await scopeJob(Number(stepRow.repair_job_id)))) return forbidden();
+      const [assigned] = await sql`SELECT COUNT(*)::int AS count,
+        COUNT(*) FILTER (WHERE user_id = ${user.id})::int AS mine
+        FROM part_station_assignees WHERE part_station_step_id = ${stepId}`;
+      if (!canManage && (Number(assigned.mine) === 0 || !["in_progress", "done"].includes(nextStatus))) return forbidden();
+      if (nextStatus === "done" && Number(assigned.count) === 0) {
+        return NextResponse.json({ error: "เลือกช่างผู้รับผิดชอบก่อนปิดงาน" }, { status: 400 });
+      }
+
       await sql`
         UPDATE part_station_steps
         SET
           step_status = ${nextStatus},
           rework_count = CASE WHEN ${nextStatus} = 'rework' THEN rework_count + 1 ELSE rework_count END,
-          completed_at = CASE WHEN ${nextStatus} = 'done' THEN NOW() ELSE completed_at END,
+          completed_at = CASE WHEN ${nextStatus} = 'done' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
           updated_at = NOW()
         WHERE id = ${stepId}
       `;

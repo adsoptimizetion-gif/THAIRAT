@@ -82,6 +82,9 @@ export default function OperationsView({
   >("unmanaged");
   const [search, setSearch] = useState("");
   const [importing, setImporting] = useState(false);
+  const [importPreview, setImportPreview] = useState<{
+    file: File; branch: string; total: number; rows: { plate: string; erpId: string }[];
+  } | null>(null);
 
   const [jobs, setJobs] = useState<VehicleJob[]>([]);
   const [techs, setTechs] = useState<TechOption[]>([]);
@@ -156,13 +159,17 @@ export default function OperationsView({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (selectedBranch === "ALL") return notify("เลือกสาขาก่อนนำเข้า Excel");
+    await submitExcel(file, selectedBranch, true);
+  }
 
+  async function submitExcel(file: File, branch: string, preview: boolean) {
     setImporting(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("branch_id", selectedBranch);
-      fd.append("user_id", String(user.id));
+      fd.append("branch_id", branch);
+      fd.append("mode", preview ? "preview" : "import");
 
       const res = await fetch("/api/jobs/import", {
         method: "POST",
@@ -173,6 +180,11 @@ export default function OperationsView({
         notify(data.error || "นำเข้าไฟล์ Excel ไม่สำเร็จ");
         return;
       }
+      if (preview) {
+        setImportPreview({ file, branch, total: data.totalRows, rows: data.preview });
+        return;
+      }
+      setImportPreview(null);
       notify(
         `นำเข้าสำเร็จ: เพิ่มรถใหม่ ${data.insertedRows} คัน, อัปเดต ${data.updatedRows} คัน`
       );
@@ -343,6 +355,27 @@ export default function OperationsView({
       </div>
 
       {/* ========================================= */}
+      {importPreview && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-label="ตัวอย่างไฟล์ Excel">
+          <h3 className="font-semibold">ตรวจข้อมูลก่อนนำเข้า</h3>
+          <p className="mt-1 text-sm text-slate-600">{importPreview.file.name} · {importPreview.total} แถว · แสดงสูงสุด 20 แถว</p>
+          <div className="my-3 max-h-56 overflow-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr><th>เลขงาน ERP</th><th>ทะเบียน</th></tr></thead>
+              <tbody>{importPreview.rows.map((row, index) => (
+                <tr key={index} className="border-t border-slate-100"><td className="py-2">{row.erpId || "—"}</td><td>{row.plate || "—"}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" disabled={importing} onClick={() => submitExcel(importPreview.file, importPreview.branch, false)}
+              className="rounded-lg bg-[#122546] px-4 py-2 text-sm text-white disabled:opacity-50">ยืนยันนำเข้า</button>
+            <button type="button" disabled={importing} onClick={() => setImportPreview(null)}
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm">ยกเลิก</button>
+          </div>
+        </section>
+      )}
+
       {/* 1.1 ปฏิทินและกราฟแท่งรายวัน                 */}
       {/* ========================================= */}
       {subTab === "calendar" && (

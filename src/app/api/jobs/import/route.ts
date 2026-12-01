@@ -69,6 +69,14 @@ export async function POST(req: NextRequest) {
       defval: "",
     });
 
+    if (formData.get("mode") === "preview") {
+      const preview = rows.slice(0, 20).map((row) => ({
+        plate: String(row["ทะเบียนรถ"] || row["ทะเบียน"] || row["license_plate"] || "").trim(),
+        erpId: String(row["ID"] || row["id"] || row["ERP_ID"] || row["erp_job_id"] || "").trim(),
+      }));
+      return NextResponse.json({ preview, totalRows: rows.length });
+    }
+
     const [batch] = await sql`
       INSERT INTO excel_import_batches (branch_id, file_name, imported_by, total_rows)
       VALUES (${branchId}, ${file.name}, ${importedBy}, ${rows.length})
@@ -160,6 +168,13 @@ export async function POST(req: NextRequest) {
         const mainList = splitParts(row["ชิ้นหลัก"]);
         const subList = splitParts(row["ชิ้นรอง"]);
 
+        for (const [category, names] of [["main", mainList], ["sub", subList]] as const) {
+          for (const name of new Set(names)) {
+            await sql`INSERT INTO job_board_parts (repair_job_id, part_category, part_name, qty)
+              VALUES (${inserted.id}, ${category}, ${name}, 1)
+              ON CONFLICT (repair_job_id, part_category, part_name) DO NOTHING`;
+          }
+        }
         for (const pName of mainList) {
           await sql`
             INSERT INTO job_station_parts (

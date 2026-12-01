@@ -345,7 +345,7 @@ export default function StationBoard() {
             onChange={(e) => setBrandModel(e.target.value)}
             className="border rounded-lg px-3 py-2 text-sm"
           />
-          <button className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-sm font-medium">
+          <button className="bg-slate-600 hover:bg-slate-700 text-white rounded-lg px-4 py-2 text-sm font-medium">
             + บันทึกรถ & ชิ้นงาน
           </button>
         </div>
@@ -377,7 +377,7 @@ export default function StationBoard() {
                   }}
                   className={`w-full text-left p-3 rounded-lg border transition ${
                     j.id === activeJob?.id
-                      ? "border-emerald-600 bg-emerald-50/60"
+                      ? "border-slate-600 bg-emerald-50/60"
                       : "border-slate-200 hover:bg-slate-50"
                   }`}
                 >
@@ -390,7 +390,7 @@ export default function StationBoard() {
                   <div className="text-xs text-slate-500 mt-1">
                     {[j.brand, j.model, j.customer_name].filter(Boolean).join(" · ") || "ไม่ระบุรุ่น"}
                   </div>
-                  <div className="text-xs font-medium text-emerald-700 mt-1">
+                  <div className="text-xs font-medium text-slate-700 mt-1">
                     {j.station_progress} ({j.parts.length} ชิ้น)
                   </div>
                 </button>
@@ -453,7 +453,7 @@ export default function StationBoard() {
               <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 bg-emerald-50 px-2 py-0.5 rounded">
                       ขั้นที่ 1
                     </span>
                     <h3 className="font-bold text-slate-800 mt-1">
@@ -495,7 +495,7 @@ export default function StationBoard() {
                         onClick={() => toggleSingleStation(st.id)}
                         className={`px-3 py-2 rounded-lg text-xs font-medium border text-left transition ${
                           checked
-                            ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                            ? "bg-slate-600 text-white border-slate-600 shadow-sm"
                             : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
@@ -563,7 +563,7 @@ export default function StationBoard() {
                                   className={`px-2.5 py-1 rounded text-xs font-medium ${
                                     step.step_status === code
                                       ? code === "done"
-                                        ? "bg-emerald-600 text-white"
+                                        ? "bg-slate-600 text-white"
                                         : code === "rework"
                                         ? "bg-rose-600 text-white"
                                         : code === "in_progress"
@@ -735,7 +735,7 @@ export default function StationBoard() {
                     <td>{row.department}</td>
                     <td>
                       {row.today_status === "present" ? (
-                        <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">
+                        <span className="text-xs bg-emerald-50 text-slate-700 px-2 py-0.5 rounded-full">
                           มาทำงาน
                         </span>
                       ) : (
@@ -745,7 +745,7 @@ export default function StationBoard() {
                       )}
                     </td>
                     <td>{row.active_steps}</td>
-                    <td className="font-bold text-emerald-700">{row.completed_units} ชิ้น</td>
+                    <td className="font-bold text-slate-700">{row.completed_units} ชิ้น</td>
                     <td>{row.rework_count}</td>
                     <td>
                       <button

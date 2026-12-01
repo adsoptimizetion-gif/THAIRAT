@@ -17,11 +17,12 @@ import {
 import { AuthUser, Branch, ROLE_LABELS } from "@/lib/helpers";
 import DashboardView from "@/components/DashboardView";
 import OperationsView from "@/components/OperationsView";
+import StationBoard from "@/components/StationBoard";
 import AttendancePanel from "@/components/AttendancePanel";
 import StockView from "@/components/StockView";
 import AdminView from "@/components/AdminView";
 
-type MainMenu = "dashboard" | "calendar" | "operations" | "hr" | "stock" | "admin";
+type MainMenu = "dashboard" | "calendar" | "stations" | "operations" | "hr" | "stock" | "admin";
 
 export default function RepairOpsApp() {
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -217,6 +218,12 @@ export default function RepairOpsApp() {
       visible: true,
     },
     {
+      id: "stations",
+      label: "จัดช่างรายชิ้น",
+      icon: <Wrench className="w-4 h-4" />,
+      visible: true,
+    },
+    {
       id: "hr",
       label: "HR และลงเวลา",
       icon: <Users className="w-4 h-4" />,
@@ -346,6 +353,7 @@ export default function RepairOpsApp() {
             user={user} selectedBranch={selectedBranch} notify={notify} />
         )}
 
+        {activeMenu === "stations" && <StationBoard />}
         {activeMenu === "hr" && <AttendancePanel />}
 
         {activeMenu === "stock" && (
