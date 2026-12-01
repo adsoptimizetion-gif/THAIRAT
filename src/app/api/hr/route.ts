@@ -94,16 +94,18 @@ export async function GET(req: NextRequest) {
             SELECT l.id, l.user_id, l.username, l.device_id, l.logged_in_at
             FROM login_audit_logs l JOIN users u ON u.id = l.user_id
             WHERE (${globalView} OR u.branch_id = ${user.branch_id})
-              AND NULLIF(TRIM(l.device_id), '') IS NOT NULL
               AND l.logged_in_at >= NOW() - INTERVAL '30 days'
           ), repeated AS (
             SELECT device_id, COUNT(DISTINCT user_id)::int AS account_count
-            FROM scoped GROUP BY device_id HAVING COUNT(DISTINCT user_id) > 1
+            FROM scoped WHERE NULLIF(TRIM(device_id), '') IS NOT NULL
+            GROUP BY device_id HAVING COUNT(DISTINCT user_id) > 1
           )
-          SELECT DISTINCT ON (s.device_id, s.user_id)
-            s.id, s.username, s.device_id, s.logged_in_at, r.account_count
-          FROM scoped s JOIN repeated r USING (device_id)
-          ORDER BY s.device_id, s.user_id, s.logged_in_at DESC
+          SELECT latest.*, COALESCE(r.account_count, 0) AS account_count
+          FROM (
+            SELECT DISTINCT ON (device_id, user_id) id, username, device_id, logged_in_at
+            FROM scoped ORDER BY device_id, user_id, logged_in_at DESC, id DESC
+          ) latest LEFT JOIN repeated r USING (device_id)
+          ORDER BY latest.logged_in_at DESC, latest.id DESC
         `
       : [];
 

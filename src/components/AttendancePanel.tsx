@@ -272,20 +272,35 @@ export default function AttendancePanel({ management = false }: { management?: b
             {" · "}{row.full_name} · {formatTime(row.check_in_at)} – {formatTime(row.check_out_at)}</li>)}</ul>}
       </section>}
       {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
-        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"]].map(([key,label]) =>
+        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"]].map(([key,label]) =>
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
       </nav>}
-      {management && hrData.loginLogs.length > 0 && <section role="alert" className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
-        <h2 className="font-bold">สงสัยทุจริต · พบหลายบัญชีใช้เลขอุปกรณ์เดียวกัน</h2>
-        <p className="text-sm">รายการใน 30 วันที่ผ่านมา กรุณาตรวจสอบว่าเป็นอุปกรณ์ที่ใช้ร่วมกันหรือไม่</p>
-        <ul className="space-y-1 text-sm">{[...new Set(hrData.loginLogs.map((log) => log.device_id))].map((device) => {
-          const accounts = hrData.loginLogs.filter((log) => log.device_id === device);
-          return <li key={device} className="break-all">
-            <strong>{device}</strong> · {accounts.map((log) => log.username).join(", ")} ({accounts[0].account_count} บัญชี)
-          </li>;
-        })}</ul>
-      </section>}
+      {management && hrData.loginLogs.some((log) => log.account_count > 1) && (
+        <section role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
+          <strong>พบหลายบัญชีใช้ Device ID เดียวกัน</strong>
+          <button type="button" className="ml-3 underline" onClick={() => setTab("devices")}>ตรวจสอบอุปกรณ์</button>
+        </section>
+      )}
+      {management && tab === "devices" && (
+        <section className="space-y-3 overflow-x-auto rounded-xl border bg-white p-5">
+          <h2 className="font-semibold">อุปกรณ์ที่ใช้เข้าสู่ระบบ</h2>
+          <p className="text-sm text-slate-600">การเข้าสู่ระบบล่าสุดของแต่ละบัญชีต่อ Device ID ใน 30 วันที่ผ่านมา</p>
+          {hrData.loginLogs.length ? (
+            <table className="w-full min-w-[550px] text-left text-sm">
+              <thead><tr><th className="p-2">บัญชี</th><th className="p-2">Device ID</th><th className="p-2">เข้าระบบล่าสุด (เวลาไทย)</th><th className="p-2">สถานะ</th></tr></thead>
+              <tbody>{hrData.loginLogs.map((log) => (
+                <tr key={log.id} className={log.account_count > 1 ? "border-t bg-red-50 text-red-900" : "border-t"}>
+                  <td className="p-2">{log.username}</td>
+                  <td className="break-all p-2 font-mono text-xs">{log.device_id?.trim() || "—"}</td>
+                  <td className="p-2">{new Date(log.logged_in_at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}</td>
+                  <td className="p-2">{log.account_count > 1 ? `ตรวจสอบ · ใช้ร่วม ${log.account_count} บัญชี` : log.device_id?.trim() ? "ไม่พบ ID ซ้ำ" : "ไม่มี Device ID"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          ) : <p className="text-sm text-slate-500">ยังไม่มีประวัติการเข้าสู่ระบบ</p>}
+        </section>
+      )}
       {management && tab === "history" && <section className="space-y-4 overflow-x-auto rounded-xl border bg-white p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="font-semibold">ประวัติการลงเวลา</h2>
