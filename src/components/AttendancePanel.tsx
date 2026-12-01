@@ -13,7 +13,10 @@ interface BranchItem {
   radius_meters: number;
 }
 
+type MonthRow = { id: number; user_id: number; branch_id: number; full_name: string; work_date: string; check_in_at: string | null; check_out_at: string | null; status: string };
 interface HrState {
+  month: string;
+  monthly: MonthRow[];
   currentUser: {
     id: number;
     username: string;
@@ -29,6 +32,7 @@ interface HrState {
     id: number;
     work_date: string;
     user_id: number;
+    branch_id: number;
     check_in_at: string | null;
     check_out_at: string | null;
     full_name: string;
@@ -65,7 +69,7 @@ interface HrState {
   }>;
 }
 
-const attendanceLabels: Record<string, string> = { present: "มาทำงาน", late: "มาสาย", leave: "ลา", absent: "ขาดงาน" };
+const attendanceLabels: Record<string, string> = { present: "มาทำงาน", late: "มาสาย", leave: "ลาอนุมัติแล้ว", leave_pending: "ลารออนุมัติ", absent: "ขาดงาน" };
 const bangkokTime = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" });
 function formatTime(value: string | null) {
   return value ? bangkokTime.format(new Date(value)) : "—";
@@ -74,6 +78,10 @@ function formatTime(value: string | null) {
 export default function AttendancePanel({ management = false }: { management?: boolean }) {
 
   const [tab, setTab] = useState("history");
+  const [branch, setBranch] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [month, setMonth] = useState(() => getBangkokDate().slice(0, 7));
+  const [monthStatus, setMonthStatus] = useState("");
   const [date, setDate] = useState(getBangkokDate);
   const [hrData, setHrData] = useState<HrState | null>(null);
   const [message, setMessage] = useState("");
@@ -94,7 +102,7 @@ export default function AttendancePanel({ management = false }: { management?: b
   const [leaveReason, setLeaveReason] = useState("");
 
   async function loadHr() {
-    const res = await fetch(`/api/hr?date=${date}&view=${management ? "management" : "personal"}`, { cache: "no-store" });
+    const res = await fetch(`/api/hr?date=${date}&month=${month}&view=${management ? "management" : "personal"}`, { cache: "no-store" });
     if (res.status === 401) {
       setHrData(null);
       return;
@@ -117,7 +125,7 @@ export default function AttendancePanel({ management = false }: { management?: b
   useEffect(() => {
     loadHr().catch(() => setMessage("โหลดข้อมูลลงเวลาไม่สำเร็จ"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, management]);
+  }, [date, month, management]);
 
   async function handleCheckout() {
     try {
@@ -239,8 +247,30 @@ export default function AttendancePanel({ management = false }: { management?: b
   if (!hrData) return <p role="status">{message || "กำลังโหลดข้อมูลลงเวลา…"}</p>;
 
   if (management && !hrData.canManage) return <p>คุณไม่มีสิทธิ์จัดการ HR</p>;
+  const matches = (row: { branch_id: number; user_id: number }) =>
+    (!branch || String(row.branch_id) === branch) && (!employee || String(row.user_id) === employee);
+  const monthly = (hrData.month === month ? hrData.monthly : []).filter(matches);
   return (
     <div className="space-y-5">
+      {management && tab === "history" && <div className="flex flex-wrap gap-2">
+        {["admin", "owner"].includes(hrData.currentUser.role) && <select aria-label="กรองสาขา" value={branch} onChange={(e) => { setBranch(e.target.value); setEmployee(""); }} className="rounded border p-2">
+          <option value="">ทุกสาขา</option>{hrData.branches.map((item) => <option key={item.id} value={item.id}>{item.branch_name}</option>)}
+        </select>}
+        <select aria-label="กรองพนักงาน" value={employee} onChange={(e) => setEmployee(e.target.value)} className="rounded border p-2">
+          <option value="">พนักงานทั้งหมด</option>{[...new Map([...hrData.attendance, ...hrData.monthly].filter((row) => !branch || String(row.branch_id) === branch).map((row) => [row.user_id, row.full_name])).entries()].map(([id,name]) =>
+            <option key={id} value={id}>{name}</option>)}
+        </select>
+      </div>}
+      {(!management || tab === "history") && <section className="space-y-3 rounded-xl border bg-white p-5">
+        <h2 className="font-semibold">สรุปประจำเดือน{management ? " · คน-วัน" : ""}</h2>
+        <input type="month" aria-label="เดือนสรุป" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="rounded border p-2" />
+        <div className="flex flex-wrap gap-2">{Object.entries(attendanceLabels).filter(([key]) => key !== "leave_pending").map(([key,label]) =>
+          <button key={key} type="button" aria-pressed={monthStatus === key} onClick={() => setMonthStatus(monthStatus === key ? "" : key)}
+            className="rounded border px-3 py-2 text-sm">{label} {monthly.filter((row) => row.status === key).length}</button>)}</div>
+        {monthStatus && <ul className="space-y-1 text-sm">{monthly.filter((row) => row.status === monthStatus).map((row) =>
+          <li key={row.id}><button type="button" className="underline" onClick={() => setDate(row.work_date)}>{row.work_date}</button>
+            {" · "}{row.full_name} · {formatTime(row.check_in_at)} – {formatTime(row.check_out_at)}</li>)}</ul>}
+      </section>}
       {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
         {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"]].map(([key,label]) =>
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
@@ -264,7 +294,7 @@ export default function AttendancePanel({ management = false }: { management?: b
         </div>
         {hrData.date !== date ? <p>กำลังโหลดข้อมูล…</p> :
           <table className="w-full min-w-[440px] text-left text-sm"><thead><tr><th>พนักงาน</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th></tr></thead>
-            <tbody>{hrData.attendance.map((row) => <tr key={row.user_id} className="border-t">
+            <tbody>{hrData.attendance.filter(matches).map((row) => <tr key={row.user_id} className="border-t">
               <td className="py-2">{row.full_name}</td><td>{formatTime(row.check_in_at)}</td><td>{formatTime(row.check_out_at)}</td>
               <td>{attendanceLabels[row.status] ?? row.status ?? "ยังไม่ลงเวลา"}</td>
             </tr>)}</tbody></table>}
@@ -278,9 +308,12 @@ export default function AttendancePanel({ management = false }: { management?: b
       </div>
       <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 font-semibold">ประวัติลงเวลาของฉัน</h2>
+        <input aria-label="เลือกวันที่ย้อนหลัง" type="date" value={date}
+          onChange={(e) => { if (e.target.value) { setDate(e.target.value); setMonth(e.target.value.slice(0, 7)); } }}
+          className="mb-3 rounded border p-2 text-sm" />
         <table className="w-full min-w-[340px] text-left text-sm">
           <thead><tr><th>วันที่</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th></tr></thead>
-          <tbody>{hrData.myAttendance.map((item) => (
+          <tbody>{monthly.filter((item) => item.work_date === date).map((item) => (
             <tr key={item.id} className="border-t border-slate-100">
               <td className="py-2">{item.work_date.slice(0, 10)}</td>
               <td>{formatTime(item.check_in_at)}</td>
@@ -289,7 +322,7 @@ export default function AttendancePanel({ management = false }: { management?: b
             </tr>
           ))}</tbody>
         </table>
-        {!hrData.myAttendance.length && <p className="mt-3 text-sm text-slate-500">ยังไม่มีประวัติลงเวลา</p>}
+        {!monthly.some((item) => item.work_date === date) && <p className="mt-3 text-sm text-slate-500">ยังไม่มีประวัติลงเวลา</p>}
       </section>
       </>}
       {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}

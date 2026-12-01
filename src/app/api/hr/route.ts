@@ -34,7 +34,12 @@ export async function GET(req: NextRequest) {
 
     // พนักงานทั่วไปเห็นเฉพาะข้อมูลของตนเอง ส่วน Manager/HR เห็นตามสาขา (หรือทั้งหมดถ้าเป็น owner/admin)
     const attendanceRows = canManage ? await sql`
-      SELECT u.id AS user_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at, a.status
+      SELECT u.id AS user_id, COALESCE(a.branch_id, u.branch_id) AS branch_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at,
+        COALESCE(a.status::text, (SELECT CASE WHEN l.status = 'approved' THEN 'leave' ELSE 'leave_pending' END
+          FROM leave_requests l WHERE l.user_id = u.id AND l.status IN ('pending', 'approved')
+          AND ${workDate}::date BETWEEN l.start_date AND l.end_date
+          AND (${globalView} OR l.branch_id = ${user.branch_id})
+          ORDER BY (l.status = 'approved') DESC LIMIT 1)) AS status
       FROM users u LEFT JOIN attendance a ON a.user_id = u.id AND a.work_date = ${workDate}::date
         AND (${globalView} OR a.branch_id = ${user.branch_id})
       WHERE (${globalView} OR u.branch_id = ${user.branch_id} OR a.id IS NOT NULL)
@@ -102,6 +107,16 @@ export async function GET(req: NextRequest) {
         `
       : [];
 
+    const month = req.nextUrl.searchParams.get("month") || workDate.slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return NextResponse.json({ error: "เดือนไม่ถูกต้อง" }, { status: 400 });
+    const monthStart = month + "-01";
+    const monthly = await sql`
+      SELECT a.id, a.user_id, a.branch_id, u.full_name, a.work_date::text, a.check_in_at, a.check_out_at, a.status
+      FROM attendance a JOIN users u ON u.id = a.user_id
+      WHERE a.work_date >= ${monthStart}::date AND a.work_date < ${monthStart}::date + INTERVAL '1 month'
+        AND (CASE WHEN ${canManage} THEN (${globalView} OR a.branch_id = ${user.branch_id}) ELSE a.user_id = ${user.id} END)
+      ORDER BY a.work_date DESC, u.full_name
+    `;
     const myAttendance = await sql`
       SELECT id, work_date::text, check_in_at, check_out_at, status
       FROM attendance WHERE user_id = ${user.id}
@@ -110,6 +125,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       myAttendance,
+      monthly,
+      month,
       currentUser: user,
       canManage,
       date: workDate,

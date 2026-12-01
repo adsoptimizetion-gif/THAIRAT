@@ -360,7 +360,7 @@ export default function RepairOpsApp() {
         {activeMenu === "hr" && canManageHr && <AttendancePanel key="management" management />}
 
         {activeMenu === "stock" && (
-          <StockView
+          <StockView key={selectedBranch}
             user={user}
             branches={branches}
             selectedBranch={selectedBranch}

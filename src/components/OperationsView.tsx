@@ -994,6 +994,24 @@ export default function OperationsView({
                         !parts.some((item) => item.station_code === (workStation || editingJob.current_station) && item.part_name === part.part_name && item.part_category === part.part_category) &&
                         <option key={index} value={index}>{part.part_name} ({part.part_category === "main" ? "หลัก" : "รอง"})</option>)}
                     </select>
+                    <details className="rounded-lg border bg-white p-2 text-xs">
+                      <summary className="cursor-pointer font-semibold">เลือกหลายชิ้น</summary>
+                      <div key={workStation || editingJob.current_station} className="mt-2 max-h-56 space-y-2 overflow-auto">
+                        {editingJob.parts.map((part, index, parts) => parts.findIndex((item) => item.part_name === part.part_name && item.part_category === part.part_category) === index &&
+                          !parts.some((item) => item.station_code === (workStation || editingJob.current_station) && item.part_name === part.part_name && item.part_category === part.part_category) &&
+                          <label key={index} className="flex gap-2"><input type="checkbox" value={index} data-bulk-part />{part.part_name} ({part.part_category === "main" ? "หลัก" : "รอง"})</label>)}
+                        <button type="button" className="rounded bg-[#122546] px-3 py-2 text-white" onClick={(event) => {
+                          const panel = event.currentTarget.closest("details");
+                          const checked = Array.from(panel?.querySelectorAll<HTMLInputElement>("input[data-bulk-part]:checked") ?? []);
+                          if (!checked.length) return notify("กรุณาเลือกชิ้นงาน");
+                          const station = workStation || editingJob.current_station;
+                          const additions = checked.map((input): JobPartItem => ({ ...editingJob.parts[Number(input.value)],
+                            id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "pending", work_date: null }));
+                          setEditingJob({ ...editingJob, parts: [...editingJob.parts, ...additions] });
+                          if (panel) panel.open = false;
+                        }}>เพิ่มพร้อมกัน</button>
+                      </div>
+                    </details>
                     <select
                       value={newPartCat}
                       onChange={(e) =>

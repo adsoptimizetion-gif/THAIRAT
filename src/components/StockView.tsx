@@ -40,6 +40,7 @@ interface TxRow {
 }
 
 interface ActiveJobOpt {
+  branch_id: number;
   id: number;
   erp_job_id: string;
   license_plate: string;
@@ -63,6 +64,13 @@ export default function StockView({
   const [subTab, setSubTab] = useState<"balance" | "in" | "out">("balance");
   const [items, setItems] = useState<StockRow[]>([]);
   const [transactions, setTransactions] = useState<TxRow[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [plate, setPlate] = useState("");
+  const [jobQuery, setJobQuery] = useState("");
+  const [requester, setRequester] = useState("");
+  const [requesters, setRequesters] = useState<{ id: number; full_name: string; branch_id: number }[]>([]);
   const [activeJobs, setActiveJobs] = useState<ActiveJobOpt[]>([]);
   const [itemQuery, setItemQuery] = useState("");
   const [fromTransaction, setFromTransaction] = useState(false);
@@ -98,13 +106,17 @@ export default function StockView({
       const res = await fetch(
         `/api/stock?branch_id=${encodeURIComponent(selectedBranch)}`
       );
-      if (!res.ok) return;
+      if (!res.ok) throw new Error();
       const data = await res.json();
       setItems(data.items || []);
       setTransactions(data.transactions || []);
       setActiveJobs(data.activeJobs || []);
+      setRequesters(data.requesters || []);
+      setLoadFailed(false);
+      return true;
     } catch {
-      // ignore
+      setLoadFailed(true);
+      return false;
     }
   }, [selectedBranch]);
 
@@ -140,28 +152,39 @@ export default function StockView({
   async function handleSubmitTx(e: React.FormEvent) {
     e.preventDefault();
     if (!txForm.inventory_item_id) return notify("กรุณาเลือกรายการจากคำแนะนำก่อนบันทึก");
-    const res = await fetch("/api/stock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "tx",
-        ...txForm,
-        user_id: user.id,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) return notify(data.error || "บันทึกรายการไม่สำเร็จ");
-    notify("บันทึกรายการเคลื่อนไหวสต๊อกเรียบร้อย");
-    setTxForm({ ...txForm, qty: "1", note: "" });
-    loadStock();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "tx", ...txForm,
+          repair_job_id: manual ? "" : txForm.repair_job_id,
+          manual_plate: manual ? plate : "",
+          requester_id: requester || (requesters.some((person) => Number(person.id) === Number(user.id) && String(person.branch_id) === txForm.branch_id) ? user.id : ""),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return notify(data.error || "บันทึกรายการไม่สำเร็จ");
+      setTxForm((form) => ({ ...form, qty: "1", note: "", repair_job_id: "" }));
+      setPlate("");
+      const refreshed = await loadStock();
+      notify(`รายการ #${data.id} · ${data.branch_name} · ${data.part_name} ${txForm.qty} · คงเหลือ ${data.balance}${refreshed ? "" : " · บันทึกแล้ว แต่ยังโหลดข้อมูลล่าสุดไม่ได้"}`);
+    } catch {
+      notify("ไม่ได้รับผลการบันทึก กรุณาตรวจประวัติก่อนส่งซ้ำ");
+      await loadStock();
+    } finally {
+      setSaving(false);
+    }
   }
 
   const uniqueCatalog = Array.from(
-    new Map(items.map((i) => [i.inventory_item_id, i])).values()
+    new Map(items.filter((item) => String(item.branch_id) === txForm.branch_id).map((i) => [i.inventory_item_id, i])).values()
   );
 
   return (
     <div className="space-y-6">
+      {loadFailed && <button type="button" onClick={() => loadStock()} className="rounded border p-2 text-sm">โหลดสต๊อกไม่สำเร็จ · ลองใหม่</button>}
       {/* แถบเมนูย่อย */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 inline-flex flex-wrap gap-1.5 shadow-2xs">
@@ -372,7 +395,7 @@ export default function StockView({
               <select
                 value={txForm.branch_id}
                 onChange={(e) =>
-                  setTxForm({ ...txForm, branch_id: e.target.value })
+                  { setTxForm({ ...txForm, branch_id: e.target.value, repair_job_id: "", inventory_item_id: "" }); setRequester(""); setJobQuery(""); setItemQuery(""); }
                 }
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none"
               >
@@ -455,6 +478,11 @@ export default function StockView({
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   ผูกกับทะเบียนรถ / ใบงาน (ถ้ามี)
                 </label>
+                <label className="mb-2 flex gap-2 text-sm"><input type="checkbox" checked={manual} onChange={(e) => {
+                  setManual(e.target.checked); setTxForm({ ...txForm, repair_job_id: "" }); setPlate("");
+                }} />กรอกทะเบียนเอง</label>
+                {manual ? <input required value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="ทะเบียนรถ" className="w-full rounded border p-2" /> : <>
+                  <input aria-label="ค้นทะเบียนหรือเลขใบงาน" value={jobQuery} onChange={(e) => setJobQuery(e.target.value)} placeholder="ค้นทะเบียนหรือเลขใบงาน" className="mb-2 w-full rounded border p-2" />
                 <select
                   value={txForm.repair_job_id}
                   onChange={(e) =>
@@ -463,16 +491,23 @@ export default function StockView({
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none"
                 >
                   <option value="">-- ไม่ระบุคันรถ --</option>
-                  {activeJobs.map((j) => (
+                  {activeJobs.filter((job) => String(job.branch_id) === txForm.branch_id && (job.id === Number(txForm.repair_job_id) || `${job.license_plate} ${job.erp_job_id}`.toLowerCase().includes(jobQuery.trim().toLowerCase()))).map((j) => (
                     <option key={j.id} value={j.id}>
                       {j.license_plate} ({j.erp_job_id})
                     </option>
                   ))}
-                </select>
+                </select></>}
               </div>
             )}
           </div>
 
+          {txForm.tx_type === "out" && <label className="block text-sm">ผู้เบิก
+            <select required className="ml-2 rounded border p-2" value={requester || (requesters.some((person) => Number(person.id) === Number(user.id) && String(person.branch_id) === txForm.branch_id) ? String(user.id) : "")}
+              onChange={(e) => setRequester(e.target.value)}>
+              <option value="">เลือกผู้เบิก</option>
+              {requesters.filter((person) => String(person.branch_id) === txForm.branch_id).map((person) => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+            </select>
+          </label>}
           <input
             type="text"
             placeholder="หมายเหตุ เช่น เลขบิลร้านอะไหล่ หรือเบิกใช้พ่นสีกันชนหน้า..."
@@ -483,9 +518,10 @@ export default function StockView({
 
           <button
             type="submit"
+            disabled={saving}
             className="px-6 py-2.5 bg-[#2c4874] hover:bg-[#20385e] text-white font-bold rounded-xl text-sm shadow-xs transition cursor-pointer"
           >
-            ยืนยันบันทึกรายการสต๊อก
+            {saving ? "กำลังบันทึก…" : "ยืนยันบันทึกรายการสต๊อก"}
           </button>
         </form>
       )}

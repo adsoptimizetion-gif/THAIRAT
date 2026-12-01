@@ -59,14 +59,20 @@ export async function GET(req: NextRequest) {
     `;
 
     const activeJobs = await sql`
-      SELECT id, erp_job_id, license_plate, brand, model
+      SELECT id, erp_job_id, license_plate, brand, model, branch_id
       FROM repair_jobs
       WHERE delivered_date IS NULL
         AND (${branchFilter}::int IS NULL OR branch_id = ${branchFilter})
       ORDER BY id DESC
     `;
 
+    const requesters = await sql`
+      SELECT id, full_name, branch_id FROM users WHERE is_active = TRUE
+        AND (${branchFilter}::int IS NULL OR branch_id = ${branchFilter})
+      ORDER BY full_name
+    `;
     return NextResponse.json({
+      requesters,
       items: items.map((r) => ({
         ...r,
         stock_qty: Number(r.stock_qty || 0),
@@ -151,62 +157,47 @@ export async function POST(req: NextRequest) {
       const [job] = await sql`SELECT id FROM repair_jobs WHERE id = ${repairJobId} AND branch_id = ${branchId}`;
       if (!job) return NextResponse.json({ error: "ไม่พบใบงานของสาขานี้" }, { status: 400 });
     }
-    const note = String(body.note || "").trim() || null;
-
-    if (!inventoryItemId || !branchId || qty <= 0) {
-      return NextResponse.json({ error: "กรุณาเลือกอะไหล่ สาขา และจำนวนที่ถูกต้อง" }, { status: 400 });
+    const plate = String(body.manual_plate || "").trim().slice(0, 80);
+    const requesterId = Number(body.requester_id || 0);
+    let requester = "";
+    if (txType === "out") {
+      const [staff] = await sql`SELECT full_name FROM users WHERE id = ${requesterId}
+        AND branch_id = ${branchId} AND is_active = TRUE`;
+      if (!staff) return NextResponse.json({ error: "กรุณาเลือกผู้เบิกของสาขานี้" }, { status: 400 });
+      requester = String(staff.full_name);
     }
-
-    if (txType === "out" || txType === "transfer") {
-      const [cur] = await sql`
-        SELECT stock_qty FROM branch_stocks
-        WHERE branch_id = ${branchId} AND inventory_item_id = ${inventoryItemId}
-        LIMIT 1
-      `;
-      const currentQty = Number(cur?.stock_qty || 0);
-      if (currentQty < qty) {
-        return NextResponse.json(
-          { error: `ยอดคงเหลือในสาขาไม่เพียงพอ (เหลือ ${currentQty})` },
-          { status: 400 }
-        );
-      }
-
-      await sql`
-        UPDATE branch_stocks
-        SET stock_qty = stock_qty - ${qty}, updated_at = NOW()
-        WHERE branch_id = ${branchId} AND inventory_item_id = ${inventoryItemId}
-      `;
-
-      if (txType === "transfer" && targetBranchId) {
-        await sql`
-          INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
-          VALUES (${targetBranchId}, ${inventoryItemId}, ${qty}, 0)
-          ON CONFLICT (branch_id, inventory_item_id) DO UPDATE SET
-            stock_qty = branch_stocks.stock_qty + ${qty},
-            updated_at = NOW()
-        `;
-      }
-    } else {
-      // รับของเข้า (in) หรือ คืนอะไหล่เข้าคลัง (return)
-      await sql`
+    if (!Number.isSafeInteger(inventoryItemId) || inventoryItemId <= 0 || !Number.isSafeInteger(branchId) || branchId <= 0 ||
+      !Number.isFinite(qty) || qty <= 0 || (repairJobId && plate) ||
+      (txType === "transfer" && (!targetBranchId || targetBranchId === branchId))) {
+      return NextResponse.json({ error: "กรุณาตรวจวัสดุ สาขา จำนวน และข้อมูลรถ" }, { status: 400 });
+    }
+    const note = [requester && `ผู้เบิก: ${requester}`, plate && `ทะเบียนที่กรอก: ${plate}`, String(body.note || "").trim()].filter(Boolean).join(" · ") || null;
+    const deduct = txType === "out" || txType === "transfer";
+    const [saved] = await sql`
+      WITH deducted AS (
+        UPDATE branch_stocks SET stock_qty = stock_qty - ${qty}, updated_at = NOW()
+        WHERE ${deduct} AND branch_id = ${branchId} AND inventory_item_id = ${inventoryItemId}
+          AND stock_qty >= ${qty}
+        RETURNING stock_qty
+      ), received AS (
         INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
-        VALUES (${branchId}, ${inventoryItemId}, ${qty}, 0)
+        SELECT CASE WHEN ${deduct} THEN ${targetBranchId}::int ELSE ${branchId} END, ${inventoryItemId}, ${qty}, 0
+        WHERE NOT ${deduct} OR (${txType} = 'transfer' AND EXISTS (SELECT 1 FROM deducted))
         ON CONFLICT (branch_id, inventory_item_id) DO UPDATE SET
-          stock_qty = branch_stocks.stock_qty + ${qty},
-          updated_at = NOW()
-      `;
-    }
-
-    await sql`
-      INSERT INTO stock_transactions (
-        branch_id, target_branch_id, inventory_item_id, tx_type, qty, repair_job_id, user_id, note
+          stock_qty = branch_stocks.stock_qty + EXCLUDED.stock_qty, updated_at = NOW()
+        RETURNING stock_qty
+      ), entry AS (
+        INSERT INTO stock_transactions (branch_id, target_branch_id, inventory_item_id, tx_type, qty, repair_job_id, user_id, note)
+        SELECT ${branchId}, ${targetBranchId}, ${inventoryItemId}, ${txType}, ${qty}, ${repairJobId}, ${userId}, ${note}
+        WHERE EXISTS (SELECT 1 FROM deducted) OR EXISTS (SELECT 1 FROM received)
+        RETURNING id
       )
-      VALUES (
-        ${branchId}, ${targetBranchId}, ${inventoryItemId}, ${txType}, ${qty}, ${repairJobId}, ${userId}, ${note}
-      )
+      SELECT entry.id, COALESCE((SELECT stock_qty FROM deducted), (SELECT stock_qty FROM received)) AS balance,
+        b.branch_name, i.part_name
+      FROM entry JOIN branches b ON b.id = ${branchId} JOIN inventory_items i ON i.id = ${inventoryItemId}
     `;
-
-    return NextResponse.json({ success: true });
+    if (!saved) return NextResponse.json({ error: "ยอดคงเหลือในสาขาไม่เพียงพอ" }, { status: 409 });
+    return NextResponse.json({ success: true, ...saved });
   } catch (err) {
     console.error("POST /api/stock error:", err);
     return NextResponse.json({ error: "บันทึกรายการสต๊อกไม่สำเร็จ" }, { status: 500 });
