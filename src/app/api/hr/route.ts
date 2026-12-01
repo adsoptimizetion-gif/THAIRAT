@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
     // พนักงานทั่วไปเห็นเฉพาะข้อมูลของตนเอง ส่วน Manager/HR เห็นตามสาขา (หรือทั้งหมดถ้าเป็น owner/admin)
     const attendanceRows = canManage ? await sql`
-      SELECT u.id AS user_id, COALESCE(a.branch_id, u.branch_id) AS branch_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at,
+      SELECT u.id AS user_id, COALESCE(a.branch_id, u.branch_id) AS branch_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at, a.device_id,
         COALESCE(a.status::text, (SELECT CASE WHEN l.status = 'approved' THEN 'leave' ELSE 'leave_pending' END
           FROM leave_requests l WHERE l.user_id = u.id AND l.status IN ('pending', 'approved')
           AND ${workDate}::date BETWEEN l.start_date AND l.end_date

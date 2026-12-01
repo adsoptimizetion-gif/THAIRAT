@@ -249,6 +249,7 @@ export default function AttendancePanel({ management = false }: { management?: b
   if (management && !hrData.canManage) return <p>คุณไม่มีสิทธิ์จัดการ HR</p>;
   const matches = (row: { branch_id: number; user_id: number }) =>
     (!branch || String(row.branch_id) === branch) && (!employee || String(row.user_id) === employee);
+  const sharedDevices = new Set(hrData.loginLogs.filter((log) => log.account_count > 1).map((log) => log.device_id));
   const monthly = (hrData.month === month ? hrData.monthly : []).filter(matches);
   return (
     <div className="space-y-5">
@@ -308,10 +309,14 @@ export default function AttendancePanel({ management = false }: { management?: b
           <button type="button" onClick={() => setDate(getBangkokDate())} className="rounded border px-3 py-2 text-sm">วันนี้</button>
         </div>
         {hrData.date !== date ? <p>กำลังโหลดข้อมูล…</p> :
-          <table className="w-full min-w-[440px] text-left text-sm"><thead><tr><th>พนักงาน</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th></tr></thead>
+          <table className="w-full min-w-[620px] text-left text-sm"><thead><tr><th>พนักงาน</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th><th>Device ID</th></tr></thead>
             <tbody>{hrData.attendance.filter(matches).map((row) => <tr key={row.user_id} className="border-t">
               <td className="py-2">{row.full_name}</td><td>{formatTime(row.check_in_at)}</td><td>{formatTime(row.check_out_at)}</td>
               <td>{attendanceLabels[row.status] ?? row.status ?? "ยังไม่ลงเวลา"}</td>
+              <td className={sharedDevices.has(row.device_id) ? "break-all bg-red-50 px-2 font-mono text-xs text-red-900" : "break-all px-2 font-mono text-xs"}>
+                {row.device_id?.trim() || "—"}
+                {sharedDevices.has(row.device_id) && <span className="ml-2 font-sans font-semibold">พบใช้ร่วมหลายบัญชี</span>}
+              </td>
             </tr>)}</tbody></table>}
         {hrData.date === date && !hrData.attendance.length && <p className="text-sm text-slate-500">ยังไม่มีข้อมูลในวันที่เลือก</p>}
       </section>}
