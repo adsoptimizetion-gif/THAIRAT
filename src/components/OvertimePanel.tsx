@@ -171,8 +171,13 @@ export default function OvertimePanel({ management }: { management: boolean }) {
         </div>
       </section>}
       <h3 className="font-semibold">ประวัติคำขอและผลพิจารณา</h3>
-      {rows.map((r) => <article key={r.id} className="space-y-1 rounded border p-3 text-sm">
+      {rows.map((r) => {
+        const requested = duration(r.requested_start,r.requested_end);
+        const actual = [...actualByDay(r).values()].reduce((sum,value)=>sum+value,0);
+        const short = management && r.state==="approved" && !!r.check_in_at && !!r.check_out_at && actual < requested;
+        return <article key={r.id} className={`space-y-1 rounded border p-3 text-sm ${short?"border-amber-300 bg-amber-50":""}`}>
         <p><strong>{r.full_name}</strong> · {r.branch_name} · {labels[r.state]}</p>
+        {short && <p className="font-semibold text-amber-900">OT จริง {fmt(actual)} น้อยกว่าที่ขอ {fmt(requested)} · ออกจริง {r.check_out_at && show(r.check_out_at)}</p>}
         <p>ขอ {show(r.requested_start)} – {show(r.requested_end)} · {fmt(duration(r.requested_start,r.requested_end))} · {r.reason}</p>
         <p>กะ {r.shift_start && r.shift_end ? show(r.shift_start) + " – " + show(r.shift_end) : "วันหยุด"} · เข้า–ออก {r.check_in_at ? show(r.check_in_at) : "—"} / {r.check_out_at ? show(r.check_out_at) : "—"}</p>
         {r.approved_start && r.approved_end && <p>อนุมัติ {show(r.approved_start)} – {show(r.approved_end)} · พัก {r.break_minutes} นาที · {r.check_in_at && r.check_out_at ? "OT จริงในเดือน " + fmt(daily.filter((d) => d.r.id===r.id).reduce((sum,d) => sum+d.minutes,0)) : "รอตรวจสอบเวลา"}</p>}
@@ -180,7 +185,7 @@ export default function OvertimePanel({ management }: { management: boolean }) {
         {r.state === "pending" && (management
           ? <button className={field} onClick={() => setReview({row:r,start:localStamp(r.requested_start),end:localStamp(r.requested_end),note:"",pause:0,partial:false})}>พิจารณาคำขอ</button>
           : <button className={field} disabled={busy} onClick={() => save({action:"cancel",id:r.id})}>ยกเลิกคำขอ</button>)}
-      </article>)}
+      </article>; })}
       {!rows.length && <p className="text-sm text-slate-500">ไม่มีคำขอในเดือนที่เลือก</p>}
     </>}
   </section>;
