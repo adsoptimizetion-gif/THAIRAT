@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { getBangkokDate } from "@/lib/helpers";
+import OvertimePanel from "@/components/OvertimePanel";
 
 
 interface BranchItem {
@@ -300,7 +301,7 @@ export default function AttendancePanel({ management = false }: { management?: b
             {" · "}{row.full_name} · {formatTime(row.check_in_at)} – {formatTime(row.check_out_at)}</li>)}</ul>}
       </section>}
       {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
-        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"],["outside","เช็กอินนอกสถานที่"]].map(([key,label]) =>
+        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"],["outside","เช็กอินนอกสถานที่"],["overtime","เวลาทำงานและ OT"]].map(([key,label]) =>
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
       </nav>}
@@ -310,6 +311,7 @@ export default function AttendancePanel({ management = false }: { management?: b
           <button type="button" className="ml-3 underline" onClick={() => setTab("devices")}>ตรวจสอบอุปกรณ์</button>
         </section>
       )}
+      {(!management || tab === "overtime") && <OvertimePanel management={management} />}
       {management && tab === "devices" && (
         <section className="space-y-3 overflow-x-auto rounded-xl border bg-white p-5">
           <h2 className="font-semibold">อุปกรณ์ที่ใช้เข้าสู่ระบบ</h2>

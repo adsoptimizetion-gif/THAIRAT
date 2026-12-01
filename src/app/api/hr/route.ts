@@ -14,6 +14,23 @@ function calcDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+async function scheduledAttendanceStatus(userId: number, branchId: number, date: string, instant: Date) {
+  const [schema] = await sql`SELECT to_regclass('public.hr_work_schedules') IS NOT NULL AS ready`;
+  if (schema.ready) {
+    const [shift] = await sql`
+      SELECT starts_at::text, late_grace_minutes, EXTRACT(ISODOW FROM ${date}::date)::int=ANY(weekdays)
+        AND NOT EXISTS (SELECT 1 FROM holidays WHERE holiday_date=${date}::date AND (branch_id IS NULL OR branch_id=${branchId})) AS working
+      FROM hr_work_schedules WHERE branch_id=${branchId} AND (user_id=${userId} OR user_id IS NULL)
+        AND effective_from<=${date}::date ORDER BY (user_id IS NOT NULL) DESC,effective_from DESC LIMIT 1
+    `;
+    if (shift) {
+      const deadline = Date.parse(date + "T" + shift.starts_at.slice(0,5) + ":00+07:00") + (shift.late_grace_minutes + 1) * 60_000;
+      return shift.working && instant.getTime() >= deadline ? "late" : "present";
+    }
+  }
+  return getBangkokTime(instant) > "08:30" ? "late" : "present";
+}
+
 export async function GET(req: NextRequest) {
   try {
     const user = await getSessionUser();
@@ -168,8 +185,14 @@ export async function POST(req: NextRequest) {
     if (action === "check_out") {
       const [record] = await sql`
         UPDATE attendance SET check_out_at = COALESCE(check_out_at, NOW())
-        WHERE work_date = (NOW() AT TIME ZONE 'Asia/Bangkok')::date AND user_id = ${user.id}
-          AND check_in_at IS NOT NULL AND status IN ('present', 'late')
+        WHERE id = (
+          SELECT id FROM attendance WHERE user_id = ${user.id} AND check_in_at IS NOT NULL
+            AND status IN ('present', 'late')
+            AND (work_date = (NOW() AT TIME ZONE 'Asia/Bangkok')::date
+              OR (work_date = (NOW() AT TIME ZONE 'Asia/Bangkok')::date - 1 AND check_out_at IS NULL
+                AND check_in_at >= NOW() - INTERVAL '24 hours'))
+          ORDER BY work_date DESC LIMIT 1
+        )
         RETURNING id, check_out_at
       `;
       if (!record) {
@@ -348,6 +371,11 @@ export async function POST(req: NextRequest) {
       if (!Number.isSafeInteger(id) || id <= 0 || !["approved", "rejected"].includes(decision)) {
         return NextResponse.json({ error: "คำขอหรือผลพิจารณาไม่ถูกต้อง" }, { status: 400 });
       }
+      const [candidate] = await sql`SELECT user_id, branch_id, work_date::text, requested_at
+        FROM public.outside_checkin_requests WHERE id=${id} AND state='pending' AND (${isGlobalAdmin(user.role)} OR branch_id=${user.branch_id})`;
+      const status = decision === "approved" && candidate
+        ? await scheduledAttendanceStatus(Number(candidate.user_id), Number(candidate.branch_id), candidate.work_date, new Date(candidate.requested_at))
+        : "present";
       const [result] = await sql`
         WITH candidate AS MATERIALIZED (
           SELECT * FROM public.outside_checkin_requests WHERE id = ${id} AND state = 'pending'
@@ -355,7 +383,7 @@ export async function POST(req: NextRequest) {
         ), recorded AS (
           INSERT INTO attendance (work_date, user_id, branch_id, check_in_at, check_in_lat, check_in_lng, distance_meters, location_status, status, device_id)
           SELECT work_date, user_id, branch_id, requested_at, lat, lng, distance_meters, 'out_of_range_approved',
-            CASE WHEN (requested_at AT TIME ZONE 'Asia/Bangkok')::time > TIME '08:30:59.999999' THEN 'late' ELSE 'present' END, device_id
+            ${status}, device_id
           FROM candidate WHERE ${decision} = 'approved'
           ON CONFLICT (work_date, user_id) DO UPDATE SET
             branch_id = EXCLUDED.branch_id, check_in_at = EXCLUDED.check_in_at, check_in_lat = EXCLUDED.check_in_lat,
@@ -419,7 +447,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "อยู่นอกรัศมีสาขา", outside: true, distance_meters: distance, radius_meters: radiusMeters, branch_name: b.branch_name }, { status: 422 });
     }
     if (action === "request_outside_checkin") return NextResponse.json({ error: "อยู่ในรัศมีสาขาแล้ว กรุณาเช็กอินตามปกติ" }, { status: 400 });
-    const status = getBangkokTime() > "08:30" ? "late" : "present";
+    const status = await scheduledAttendanceStatus(user.id, Number(b.id), workDate, new Date());
     const [saved] = await sql`
       INSERT INTO attendance (
         work_date, user_id, branch_id, check_in_at, status, location_status, check_in_lat, check_in_lng, distance_meters, device_id
