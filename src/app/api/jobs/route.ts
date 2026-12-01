@@ -142,6 +142,8 @@ export async function GET(req: NextRequest) {
       SELECT
         p.id,
         p.assigned_user_id,
+        p.repair_job_id,
+        p.qty,
         p.part_name,
         p.station_code,
         p.share_weight,
@@ -196,6 +198,8 @@ export async function GET(req: NextRequest) {
         history: userParts.map((p) => ({
           id: p.id,
           date: p.work_date,
+          job_id: Number(p.repair_job_id),
+          qty: Number(p.qty ?? 1),
           license_plate: p.license_plate,
           part_name: p.part_name,
           station: p.station_code,
@@ -300,6 +304,20 @@ export async function POST(req: NextRequest) {
       const deliveredDate = isDelivered ? body.delivered_date || today : null;
       const changedBy = viewer.id;
 
+      const incomingParts: Record<string, unknown>[] = Array.isArray(body.parts)
+        ? body.parts
+        : [];
+      const shares = new Map<string, number>();
+      for (const part of incomingParts) {
+        if (!part.assigned_user_id && part.part_status !== "completed") continue;
+        const key = JSON.stringify([part.station_code, part.part_category, String(part.part_name || "").trim().toLowerCase()]);
+        const weight = Number(part.share_weight ?? 1);
+        const total = (shares.get(key) ?? 0) + weight;
+        if (!part.assigned_user_id || !Number.isFinite(weight) || weight <= 0 || total > 1.000001) {
+          return NextResponse.json({ error: "ชิ้นที่เสร็จต้องมีช่าง และสัดส่วนรวมต่อชิ้นในแต่ละสถานีต้องไม่เกิน 100%" }, { status: 400 });
+        }
+        shares.set(key, total);
+      }
       await sql`
         UPDATE repair_jobs
         SET
@@ -313,9 +331,6 @@ export async function POST(req: NextRequest) {
         WHERE id = ${jobId}
       `;
 
-      const incomingParts: Record<string, unknown>[] = Array.isArray(body.parts)
-        ? body.parts
-        : [];
       const existingParts = await sql`
         SELECT id, station_code, assigned_user_id, part_status
         FROM job_station_parts

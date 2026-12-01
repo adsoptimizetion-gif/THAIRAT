@@ -29,6 +29,8 @@ interface HrState {
     id: number;
     work_date: string;
     user_id: number;
+    check_in_at: string | null;
+    check_out_at: string | null;
     full_name: string;
     status: string;
     entry_mode: string;
@@ -58,7 +60,7 @@ interface HrState {
     id: number;
     username: string;
     device_id: string | null;
-    ip_address: string | null;
+    account_count: number;
     logged_in_at: string;
   }>;
 }
@@ -69,8 +71,10 @@ function formatTime(value: string | null) {
   return value ? bangkokTime.format(new Date(value)) : "—";
 }
 
-export default function AttendancePanel() {
+export default function AttendancePanel({ management = false }: { management?: boolean }) {
 
+  const [tab, setTab] = useState("history");
+  const [date, setDate] = useState(getBangkokDate);
   const [hrData, setHrData] = useState<HrState | null>(null);
   const [message, setMessage] = useState("");
 
@@ -89,15 +93,8 @@ export default function AttendancePanel() {
   const [endDate, setEndDate] = useState(getBangkokDate());
   const [leaveReason, setLeaveReason] = useState("");
 
-  const [empCode, setEmpCode] = useState("");
-  const [empUsername, setEmpUsername] = useState("");
-  const [empPassword, setEmpPassword] = useState("");
-  const [empName, setEmpName] = useState("");
-  const [empDept, setEmpDept] = useState("เคาะ");
-  const [empRole, setEmpRole] = useState("staff");
-
   async function loadHr() {
-    const res = await fetch("/api/hr", { cache: "no-store" });
+    const res = await fetch(`/api/hr?date=${date}&view=${management ? "management" : "personal"}`, { cache: "no-store" });
     if (res.status === 401) {
       setHrData(null);
       return;
@@ -120,7 +117,7 @@ export default function AttendancePanel() {
   useEffect(() => {
     loadHr().catch(() => setMessage("โหลดข้อมูลลงเวลาไม่สำเร็จ"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [date, management]);
 
   async function handleCheckout() {
     try {
@@ -239,41 +236,46 @@ export default function AttendancePanel() {
     await loadHr();
   }
 
-  async function handleCreateStaff(e: React.FormEvent) {
-    e.preventDefault();
-    setMessage("");
-    const res = await fetch("/api/hr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "upsert_employee",
-        employee_code: empCode,
-        username: empUsername,
-        password: empPassword,
-        full_name: empName,
-        department: empDept,
-        role: empRole,
-      }),
-    });
-    const data = await res.json();
-    setMessage(res.ok ? "บันทึกข้อมูลพนักงานเรียบร้อย" : data.error);
-    if (res.ok) {
-      setEmpCode("");
-      setEmpUsername("");
-      setEmpName("");
-    }
-    await loadHr();
-  }
-
   if (!hrData) return <p role="status">{message || "กำลังโหลดข้อมูลลงเวลา…"}</p>;
 
+  if (management && !hrData.canManage) return <p>คุณไม่มีสิทธิ์จัดการ HR</p>;
   return (
     <div className="space-y-5">
+      {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
+        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"]].map(([key,label]) =>
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
+            className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
+      </nav>}
+      {management && hrData.loginLogs.length > 0 && <section role="alert" className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
+        <h2 className="font-bold">สงสัยทุจริต · พบหลายบัญชีใช้เลขอุปกรณ์เดียวกัน</h2>
+        <p className="text-sm">รายการใน 30 วันที่ผ่านมา กรุณาตรวจสอบว่าเป็นอุปกรณ์ที่ใช้ร่วมกันหรือไม่</p>
+        <ul className="space-y-1 text-sm">{[...new Set(hrData.loginLogs.map((log) => log.device_id))].map((device) => {
+          const accounts = hrData.loginLogs.filter((log) => log.device_id === device);
+          return <li key={device} className="break-all">
+            <strong>{device}</strong> · {accounts.map((log) => log.username).join(", ")} ({accounts[0].account_count} บัญชี)
+          </li>;
+        })}</ul>
+      </section>}
+      {management && tab === "history" && <section className="space-y-4 overflow-x-auto rounded-xl border bg-white p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-semibold">ประวัติการลงเวลา</h2>
+          <input aria-label="วันที่ลงเวลา" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded border p-2" />
+          <button type="button" onClick={() => setDate(getBangkokDate())} className="rounded border px-3 py-2 text-sm">วันนี้</button>
+        </div>
+        {hrData.date !== date ? <p>กำลังโหลดข้อมูล…</p> :
+          <table className="w-full min-w-[440px] text-left text-sm"><thead><tr><th>พนักงาน</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th></tr></thead>
+            <tbody>{hrData.attendance.map((row) => <tr key={row.user_id} className="border-t">
+              <td className="py-2">{row.full_name}</td><td>{formatTime(row.check_in_at)}</td><td>{formatTime(row.check_out_at)}</td>
+              <td>{attendanceLabels[row.status] ?? row.status ?? "ยังไม่ลงเวลา"}</td>
+            </tr>)}</tbody></table>}
+        {hrData.date === date && !hrData.attendance.length && <p className="text-sm text-slate-500">ยังไม่มีข้อมูลในวันที่เลือก</p>}
+      </section>}
+      {!management && <>
+        <h2 className="font-semibold text-[#122546]">เช็กอินของฉัน · {hrData.branches.find((branch) => branch.id === hrData.currentUser.branch_id)?.branch_name ?? "ยังไม่ได้กำหนดสาขา"}</h2>
       <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-4">
         <button type="button" onClick={handleGpsCheckin} className="rounded-lg bg-[#122546] px-4 py-2 text-sm font-semibold text-white">เช็กอินเข้างาน</button>
         <button type="button" onClick={handleCheckout} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold">เช็กเอาต์</button>
       </div>
-      {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
       <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 font-semibold">ประวัติลงเวลาของฉัน</h2>
         <table className="w-full min-w-[340px] text-left text-sm">
@@ -289,9 +291,11 @@ export default function AttendancePanel() {
         </table>
         {!hrData.myAttendance.length && <p className="mt-3 text-sm text-slate-500">ยังไม่มีประวัติลงเวลา</p>}
       </section>
+      </>}
+      {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
         <div className="space-y-6">
           <section className="grid md:grid-cols-2 gap-6">
-            <form onSubmit={handleRequestLeave} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
+            {!management && <form onSubmit={handleRequestLeave} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
               <h2 className="font-bold text-slate-800">ยื่นคำขอลางาน</h2>
               <div className="grid grid-cols-2 gap-3">
                 <select
@@ -325,11 +329,11 @@ export default function AttendancePanel() {
               <button className="bg-slate-800 text-white px-4 py-2 rounded-lg text-sm">
                 ส่งคำขอลา
               </button>
-            </form>
+            </form>}
 
-            {hrData.canManage ? (
+            {management && (tab === "radius" || tab === "manual") && (
               <div className="space-y-6">
-                <form onSubmit={handleSaveRadius} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
+                {tab === "radius" && <form onSubmit={handleSaveRadius} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
                   <h2 className="font-bold text-slate-800">กำหนดรัศมีเช็กอินของสาขา (เมตร)</h2>
                   <div className="flex gap-2">
                     <select
@@ -359,9 +363,9 @@ export default function AttendancePanel() {
                       บันทึกรัศมี
                     </button>
                   </div>
-                </form>
+                </form>}
 
-                <form onSubmit={handleManualAttendance} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
+                {tab === "manual" && <form onSubmit={handleManualAttendance} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
                   <h2 className="font-bold text-slate-800">ลงเวลาด้วยมือ (Manager / HR เท่านั้น)</h2>
                   <select
                     value={manualUserId}
@@ -399,16 +403,12 @@ export default function AttendancePanel() {
                   <button className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-sm">
                     บันทึกเวลาด้วยมือ
                   </button>
-                </form>
-              </div>
-            ) : (
-              <div className="bg-white p-5 rounded-xl shadow-sm text-sm text-slate-500">
-                เมนูตั้งค่ารัศมี ลงเวลาด้วยมือ และจัดการพนักงาน สงวนสิทธิ์สำหรับ Manager / HR เท่านั้น
+                </form>}
               </div>
             )}
           </section>
 
-          <section className="bg-white p-5 rounded-xl shadow-sm space-y-3">
+          {(!management || tab === "leave") && <section className="bg-white p-5 rounded-xl shadow-sm space-y-3">
             <h2 className="font-bold text-slate-800">รายการคำขอลา</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
@@ -419,7 +419,7 @@ export default function AttendancePanel() {
                     <th>วันที่</th>
                     <th>เหตุผล</th>
                     <th>สถานะ</th>
-                    {hrData.canManage && <th>จัดการ</th>}
+                    {management && <th>จัดการ</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -432,8 +432,8 @@ export default function AttendancePanel() {
                       </td>
                       <td>{lr.reason}</td>
                       <td>{lr.status}</td>
-                      {hrData.canManage && (
-                        <td className="space-x-2">
+                      {management && (
+                        <td className="space-x-2">{lr.status === "pending" && <>
                           <button
                             onClick={() => handleReviewLeave(lr.id, "approved")}
                             className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs"
@@ -446,86 +446,14 @@ export default function AttendancePanel() {
                           >
                             ไม่อนุมัติ
                           </button>
-                        </td>
+                        </>}</td>
                       )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </section>
-
-          {["owner", "admin"].includes(hrData.currentUser.role) && (
-            <section className="grid md:grid-cols-2 gap-6">
-              <form onSubmit={handleCreateStaff} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
-                <h2 className="font-bold text-slate-800">เพิ่ม / แก้ไขรายชื่อพนักงาน</h2>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    placeholder="รหัสพนักงาน เช่น EMP-002"
-                    value={empCode}
-                    onChange={(e) => setEmpCode(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm"
-                  />
-                  <input
-                    placeholder="Username"
-                    value={empUsername}
-                    onChange={(e) => setEmpUsername(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-                <input
-                  placeholder="ชื่อ-นามสกุล"
-                  value={empName}
-                  onChange={(e) => setEmpName(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm"
-                />
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    placeholder="แผนก (เช่น เคาะ, พ่นสี)"
-                    value={empDept}
-                    onChange={(e) => setEmpDept(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm"
-                  />
-                  <select
-                    value={empRole}
-                    onChange={(e) => setEmpRole(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm"
-                  >
-                    <option value="staff">staff</option>
-                    <option value="supervisor">supervisor</option>
-                    <option value="branch_manager">branch_manager</option>
-                  </select>
-                  <input
-                    type="password"
-                    required
-                    placeholder="รหัสผ่านเริ่มต้น"
-                    value={empPassword}
-                    onChange={(e) => setEmpPassword(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-                <button className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm">
-                  บันทึกพนักงาน
-                </button>
-              </form>
-
-              <div className="bg-white p-5 rounded-xl shadow-sm space-y-3">
-                <h2 className="font-bold text-slate-800">ประวัติการล็อกอิน & device_id</h2>
-                <div className="max-h-60 overflow-y-auto text-xs space-y-2">
-                  {hrData.loginLogs.map((log) => (
-                    <div key={log.id} className="p-2 rounded bg-slate-50 border">
-                      <div>
-                        <strong>{log.username}</strong> — device_id: <code>{log.device_id || "-"}</code>
-                      </div>
-                      <div className="text-slate-500">
-                        IP: {log.ip_address || "-"} | {log.logged_in_at.slice(0, 19).replace("T", " ")}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
+          </section>}
         </div>
     </div>
   );

@@ -113,6 +113,7 @@ export default function OperationsView({
   });
 
   // Manage Vehicle Modal
+  const [workStation, setWorkStation] = useState("");
   const [editingJob, setEditingJob] = useState<VehicleJob | null>(null);
   const [newPartCat, setNewPartCat] = useState<"main" | "sub">("main");
   const [newPartName, setNewPartName] = useState("");
@@ -231,10 +232,7 @@ export default function OperationsView({
   function handleAddPartRow() {
     if (!editingJob || !newPartName.trim()) return;
     const added: JobPartItem = {
-      station_code:
-        editingJob.current_station === "ส่งจ๊อบ"
-          ? "01.เคาะ"
-          : editingJob.current_station,
+      station_code: workStation || editingJob.current_station,
       part_category: newPartCat,
       part_name: newPartName.trim(),
       qty: 1,
@@ -264,6 +262,8 @@ export default function OperationsView({
           job_status: editingJob.job_status,
           target_finish_date: editingJob.target_finish_date,
           is_delivered: editingJob.is_delivered,
+          actual_finish_date: editingJob.actual_finish_date,
+          delivered_date: editingJob.delivered_date,
           remarks: editingJob.remarks,
           parts: editingJob.parts,
           changed_by: user.id,
@@ -275,7 +275,7 @@ export default function OperationsView({
         return;
       }
       notify(`บันทึกข้อมูลรถ ${editingJob.license_plate} เรียบร้อย`);
-      setEditingJob(null);
+      (setWorkStation(""), setEditingJob(null));
       loadJobs();
     } finally {
       setSavingManage(false);
@@ -949,13 +949,14 @@ export default function OperationsView({
                       <button
                         key={st}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setWorkStation(st);
                           setEditingJob({
                             ...editingJob,
                             current_station: st,
                             job_status: "10.กำลังซ่อม",
-                          })
-                        }
+                          });
+                        }}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
                           active
                             ? "bg-[#122546] text-white border-[#122546] shadow-xs"
@@ -973,9 +974,26 @@ export default function OperationsView({
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-800">
-                    2. รายการชิ้นงาน &amp; มอบหมายช่างผู้รับผิดชอบรายชิ้น
+                    ชิ้นงานสถานี {workStation || editingJob.current_station}
                   </h4>
                   <div className="flex flex-wrap items-center gap-2">
+                    <select aria-label="สถานีสำหรับบันทึกช่าง" value={workStation || editingJob.current_station}
+                      onChange={(event) => setWorkStation(event.target.value)}
+                      className={`rounded-lg px-3 py-2 font-semibold text-white ${["bg-slate-800","bg-indigo-800","bg-violet-800","bg-blue-800"][Math.max(0, STATIONS_12.indexOf(workStation || editingJob.current_station)) % 4]}`}>
+                      {[...new Set(["ส่งจ๊อบ", ...STATIONS_12, editingJob.current_station])].map((station) => <option key={station}>{station}</option>)}
+                    </select>
+                    <select aria-label="เพิ่มชิ้นของรถเข้าสถานี" value="" onChange={(event) => {
+                      if (!event.target.value) return;
+                      const source = editingJob.parts[Number(event.target.value)];
+                      const station = workStation || editingJob.current_station;
+                      if (editingJob.parts.some((part) => part.station_code === station && part.part_category === source.part_category && part.part_name === source.part_name)) return;
+                      setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...source, id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "pending", work_date: null }] });
+                    }} className="rounded-lg border p-2 text-xs">
+                      <option value="">เพิ่มจากชิ้นของรถคันนี้</option>
+                      {editingJob.parts.map((part, index, parts) => parts.findIndex((item) => item.part_name === part.part_name && item.part_category === part.part_category) === index &&
+                        !parts.some((item) => item.station_code === (workStation || editingJob.current_station) && item.part_name === part.part_name && item.part_category === part.part_category) &&
+                        <option key={index} value={index}>{part.part_name} ({part.part_category === "main" ? "หลัก" : "รอง"})</option>)}
+                    </select>
                     <select
                       value={newPartCat}
                       onChange={(e) =>
@@ -1017,7 +1035,7 @@ export default function OperationsView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {editingJob.parts.map((part, idx) => (
+                      {editingJob.parts.map((part, idx) => part.station_code === (workStation || editingJob.current_station) && (
                         <tr key={part.id ?? `new-${idx}`}>
                           <td className="py-2.5 px-3 font-semibold text-slate-800">
                             {part.part_name}
@@ -1036,25 +1054,7 @@ export default function OperationsView({
                             </span>
                           </td>
                           <td className="py-2.5 px-3">
-                            <select
-                              value={part.station_code}
-                              onChange={(e) => {
-                                const next = [...editingJob.parts];
-                                next[idx] = {
-                                  ...part,
-                                  station_code: e.target.value,
-                                };
-                                setEditingJob({ ...editingJob, parts: next });
-                              }}
-                              className="border border-slate-200 rounded-lg px-2 py-1 bg-white"
-                            >
-                              <option value="ส่งจ๊อบ">ส่งจ๊อบ</option>
-                              {STATIONS_12.map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
+                            {part.station_code}
                           </td>
                           <td className="py-2.5 px-3">
                             <select
@@ -1082,8 +1082,8 @@ export default function OperationsView({
                           <td className="py-2.5 px-3 text-center">
                             <input
                               type="number"
-                              step="0.25"
-                              min="0.25"
+                              step="0.01"
+                              min="0.01"
                               max="1"
                               value={part.share_weight}
                               onChange={(e) => {
@@ -1117,6 +1117,7 @@ export default function OperationsView({
                             </select>
                           </td>
                           <td className="py-2.5 px-2 text-center">
+                            <button type="button" className="rounded border px-2 py-1" onClick={() => setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...part, id: undefined, assigned_user_id: null, assigned_user_name: null, part_status: "pending", work_date: null }] })}>เพิ่มช่าง</button>
                             <button
                               type="button"
                               onClick={() => {
@@ -1132,7 +1133,7 @@ export default function OperationsView({
                           </td>
                         </tr>
                       ))}
-                      {editingJob.parts.length === 0 && (
+                      {!editingJob.parts.some((part) => part.station_code === (workStation || editingJob.current_station)) && (
                         <tr>
                           <td
                             colSpan={7}

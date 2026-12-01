@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     }
 
     const workDate = req.nextUrl.searchParams.get("date") || getBangkokDate();
-    const canManage = isManagerOrHR(user.role);
+    const canManage = isManagerOrHR(user.role) && req.nextUrl.searchParams.get("view") !== "personal";
     const globalView = isGlobalAdmin(user.role);
 
     const branches = await sql`
@@ -33,33 +33,14 @@ export async function GET(req: NextRequest) {
     `;
 
     // พนักงานทั่วไปเห็นเฉพาะข้อมูลของตนเอง ส่วน Manager/HR เห็นตามสาขา (หรือทั้งหมดถ้าเป็น owner/admin)
-    const attendanceRows = canManage
-      ? globalView
-        ? await sql`
-            SELECT a.*, u.full_name, u.employee_code, u.role, u.department, b.branch_name
-            FROM attendance a
-            JOIN users u ON u.id = a.user_id
-            LEFT JOIN branches b ON b.id = a.branch_id
-            WHERE a.work_date = ${workDate}::date
-            ORDER BY u.id ASC
-          `
-        : await sql`
-            SELECT a.*, u.full_name, u.employee_code, u.role, u.department, b.branch_name
-            FROM attendance a
-            JOIN users u ON u.id = a.user_id
-            LEFT JOIN branches b ON b.id = a.branch_id
-            WHERE a.work_date = ${workDate}::date
-              AND (a.branch_id = ${user.branch_id} OR u.branch_id = ${user.branch_id})
-            ORDER BY u.id ASC
-          `
-      : await sql`
-          SELECT a.*, u.full_name, u.employee_code, u.role, u.department, b.branch_name
-          FROM attendance a
-          JOIN users u ON u.id = a.user_id
-          LEFT JOIN branches b ON b.id = a.branch_id
-          WHERE a.work_date = ${workDate}::date AND a.user_id = ${user.id}
-        `;
-
+    const attendanceRows = canManage ? await sql`
+      SELECT u.id AS user_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at, a.status
+      FROM users u LEFT JOIN attendance a ON a.user_id = u.id AND a.work_date = ${workDate}::date
+        AND (${globalView} OR a.branch_id = ${user.branch_id})
+      WHERE (${globalView} OR u.branch_id = ${user.branch_id} OR a.id IS NOT NULL)
+        AND (a.id IS NOT NULL OR COALESCE(u.is_active, true))
+      ORDER BY u.full_name
+    ` : [];
     const leaveRequests = canManage
       ? globalView
         ? await sql`
@@ -104,10 +85,20 @@ export async function GET(req: NextRequest) {
 
     const loginLogs = canManage
       ? await sql`
-          SELECT id, user_id, username, device_id, user_agent, ip_address, logged_in_at
-          FROM login_audit_logs
-          ORDER BY logged_in_at DESC
-          LIMIT 30
+          WITH scoped AS (
+            SELECT l.id, l.user_id, l.username, l.device_id, l.logged_in_at
+            FROM login_audit_logs l JOIN users u ON u.id = l.user_id
+            WHERE (${globalView} OR u.branch_id = ${user.branch_id})
+              AND NULLIF(TRIM(l.device_id), '') IS NOT NULL
+              AND l.logged_in_at >= NOW() - INTERVAL '30 days'
+          ), repeated AS (
+            SELECT device_id, COUNT(DISTINCT user_id)::int AS account_count
+            FROM scoped GROUP BY device_id HAVING COUNT(DISTINCT user_id) > 1
+          )
+          SELECT DISTINCT ON (s.device_id, s.user_id)
+            s.id, s.username, s.device_id, s.logged_in_at, r.account_count
+          FROM scoped s JOIN repeated r USING (device_id)
+          ORDER BY s.device_id, s.user_id, s.logged_in_at DESC
         `
       : [];
 

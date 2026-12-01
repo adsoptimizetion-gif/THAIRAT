@@ -64,6 +64,8 @@ export default function StockView({
   const [items, setItems] = useState<StockRow[]>([]);
   const [transactions, setTransactions] = useState<TxRow[]>([]);
   const [activeJobs, setActiveJobs] = useState<ActiveJobOpt[]>([]);
+  const [itemQuery, setItemQuery] = useState("");
+  const [fromTransaction, setFromTransaction] = useState(false);
   const [showAddSku, setShowAddSku] = useState(false);
 
   const defaultBranchId =
@@ -115,12 +117,17 @@ export default function StockView({
     const res = await fetch("/api/stock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create_item", ...newSku }),
+      body: JSON.stringify({ action: "create_item", ...newSku, ...(fromTransaction ? { stock_qty: 0, branch_id: txForm.branch_id } : {}) }),
     });
     const data = await res.json();
     if (!res.ok) return notify(data.error || "เพิ่มรายการไม่สำเร็จ");
     notify("เพิ่มรายการสินค้าเข้าคลังเรียบร้อย");
     setShowAddSku(false);
+    if (fromTransaction) {
+      setTxForm((form) => ({ ...form, inventory_item_id: String(data.itemId) }));
+      setItemQuery(`${newSku.part_code.trim().toUpperCase()} - ${newSku.part_name.trim()}`);
+      setFromTransaction(false);
+    }
     setNewSku({
       ...newSku,
       part_code: "",
@@ -132,6 +139,7 @@ export default function StockView({
 
   async function handleSubmitTx(e: React.FormEvent) {
     e.preventDefault();
+    if (!txForm.inventory_item_id) return notify("กรุณาเลือกรายการจากคำแนะนำก่อนบันทึก");
     const res = await fetch("/api/stock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -397,21 +405,26 @@ export default function StockView({
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 เลือกรายการอะไหล่ / วัสดุ
               </label>
-              <select
-                required
-                value={txForm.inventory_item_id}
-                onChange={(e) =>
-                  setTxForm({ ...txForm, inventory_item_id: e.target.value })
-                }
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none"
-              >
-                <option value="">-- เลือกรายการ --</option>
-                {uniqueCatalog.map((c) => (
-                  <option key={c.inventory_item_id} value={c.inventory_item_id}>
-                    {c.part_code} - {c.part_name}
-                  </option>
-                ))}
-              </select>
+              <input aria-label="เลือกรายการอะไหล่ / วัสดุ" list="stock-items" required value={itemQuery}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  const match = uniqueCatalog.find((item) => `${item.part_code} - ${item.part_name}` === value);
+                  setItemQuery(value);
+                  setTxForm((form) => ({ ...form, inventory_item_id: match ? String(match.inventory_item_id) : "" }));
+                }}
+                placeholder="พิมพ์รหัสหรือชื่อวัสดุ" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" />
+              <datalist id="stock-items">
+                {uniqueCatalog.map((item) => <option key={item.inventory_item_id} value={`${item.part_code} - ${item.part_name}`} />)}
+              </datalist>
+              {itemQuery.trim() && !txForm.inventory_item_id && !uniqueCatalog.some((item) =>
+                [item.part_code, item.part_name].some((value) => value.toLowerCase() === itemQuery.trim().toLowerCase())) &&
+                <button type="button" onClick={() => {
+                  setNewSku((sku) => ({ ...sku, part_code: "", part_name: itemQuery.trim(), stock_qty: "0", branch_id: txForm.branch_id }));
+                  setFromTransaction(true);
+                  setShowAddSku(true);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }} className="mt-2 rounded border px-3 py-2 text-sm">+ เพิ่มรายการ “{itemQuery.trim()}”</button>}
+
             </div>
 
             {txForm.tx_type === "transfer" ? (

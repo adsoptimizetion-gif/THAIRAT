@@ -117,13 +117,11 @@ export async function POST(req: NextRequest) {
       const [item] = await sql`
         INSERT INTO inventory_items (part_code, part_name, unit, unit_price)
         VALUES (${partCode}, ${partName}, ${unit}, ${unitPrice})
-        ON CONFLICT (part_code) DO UPDATE SET
-          part_name = EXCLUDED.part_name,
-          unit = EXCLUDED.unit,
-          unit_price = EXCLUDED.unit_price
+        ON CONFLICT (part_code) DO NOTHING
         RETURNING id
       `;
 
+      if (!item) return NextResponse.json({ error: "รหัสวัสดุนี้มีอยู่แล้ว กรุณาเลือกรายการเดิม" }, { status: 409 });
       await sql`
         INSERT INTO branch_stocks (branch_id, inventory_item_id, stock_qty, min_stock_qty)
         VALUES (${branchId}, ${item.id}, ${stockQty}, ${minStockQty})
@@ -133,7 +131,7 @@ export async function POST(req: NextRequest) {
           updated_at = NOW()
       `;
 
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, itemId: item.id });
     }
 
     // 2. ทำรายการเคลื่อนไหวสต๊อก (รับเข้า / เบิกออก / คืนของ / โอนย้ายสาขา)

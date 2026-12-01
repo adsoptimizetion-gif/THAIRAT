@@ -17,19 +17,19 @@ import {
 import { AuthUser, Branch, ROLE_LABELS } from "@/lib/helpers";
 import DashboardView from "@/components/DashboardView";
 import OperationsView from "@/components/OperationsView";
-import StationBoard from "@/components/StationBoard";
+import TechnicianReport from "@/components/TechnicianReport";
 import AttendancePanel from "@/components/AttendancePanel";
 import StockView from "@/components/StockView";
 import AdminView from "@/components/AdminView";
 
-type MainMenu = "dashboard" | "calendar" | "stations" | "operations" | "hr" | "stock" | "admin";
+type MainMenu = "checkin" | "dashboard" | "calendar" | "stations" | "operations" | "hr" | "stock" | "admin";
 
 export default function RepairOpsApp() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState<string>("ALL");
-  const [activeMenu, setActiveMenu] = useState<MainMenu>("dashboard");
+  const [activeMenu, setActiveMenu] = useState<MainMenu>("checkin");
   const [toast, setToast] = useState<string | null>(null);
 
   // Login form
@@ -104,7 +104,7 @@ export default function RepairOpsApp() {
       notify("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
       return;
     }
-    setActiveMenu("dashboard");
+    setActiveMenu("checkin");
     setUser(null);
     setUsername("");
     setPassword("");
@@ -193,12 +193,14 @@ export default function RepairOpsApp() {
 
   const isAdminOrOwner = user.role === "owner" || user.role === "admin";
 
+  const canManageHr = isAdminOrOwner || ["manager", "branch_manager", "supervisor", "hr"].includes(user.role);
   const menus: {
     id: MainMenu;
     label: string;
     icon: React.ReactNode;
     visible: boolean;
   }[] = [
+    { id: "checkin", label: "เช็กอินของฉัน", icon: <Users className="w-4 h-4" />, visible: true },
     {
       id: "dashboard",
       label: "ภาพรวม",
@@ -218,22 +220,22 @@ export default function RepairOpsApp() {
       visible: true,
     },
     {
+      id: "stock",
+      label: "สต๊อก",
+      icon: <Package className="w-4 h-4" />,
+      visible: true,
+    },
+    {
       id: "stations",
-      label: "จัดช่างรายชิ้น",
+      label: "สรุปผลงานช่าง",
       icon: <Wrench className="w-4 h-4" />,
       visible: true,
     },
     {
       id: "hr",
-      label: "HR และลงเวลา",
+      label: "จัดการ HR",
       icon: <Users className="w-4 h-4" />,
-      visible: true,
-    },
-    {
-      id: "stock",
-      label: "สต๊อก",
-      icon: <Package className="w-4 h-4" />,
-      visible: true,
+      visible: canManageHr,
     },
     {
       id: "admin",
@@ -343,7 +345,7 @@ export default function RepairOpsApp() {
           <DashboardView
             branches={branches}
             selectedBranch={selectedBranch}
-            onNavigate={(target) => setActiveMenu(target)}
+            onNavigate={(target) => setActiveMenu(target === "hr" && !canManageHr ? "checkin" : target)}
             notify={notify}
           />
         )}
@@ -353,8 +355,9 @@ export default function RepairOpsApp() {
             user={user} selectedBranch={selectedBranch} notify={notify} />
         )}
 
-        {activeMenu === "stations" && <StationBoard />}
-        {activeMenu === "hr" && <AttendancePanel />}
+        {activeMenu === "stations" && <TechnicianReport key={selectedBranch} branch={selectedBranch} />}
+        {activeMenu === "checkin" && <AttendancePanel key="personal" />}
+        {activeMenu === "hr" && canManageHr && <AttendancePanel key="management" management />}
 
         {activeMenu === "stock" && (
           <StockView
