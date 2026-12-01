@@ -77,6 +77,7 @@ export default function OperationsView({
   const nowObj = new Date();
 
   const [subTab, setSubTab] = useState<"calendar" | "board">(initialTab);
+  const [boardMonth, setBoardMonth] = useState(() => getBangkokDate().slice(0, 7));
   const [boardTab, setBoardTab] = useState<
     "in_process" | "delivered"
   >("in_process");
@@ -138,21 +139,23 @@ export default function OperationsView({
     loadJobs();
   }, [loadJobs]);
 
-  const filteredJobs = useMemo(() => {
-    return jobs.filter((j) => {
-      if (boardTab === "delivered" && !j.is_delivered) return false;
-      if (boardTab === "in_process" && j.is_delivered) return false;
+  const monthlyJobs = useMemo(() => jobs.filter((job) => {
+    if (!boardMonth) return true;
+    const date = job.is_delivered ? job.delivered_date : job.check_in_date;
+    return date?.slice(0, 7) === boardMonth;
+  }), [jobs, boardMonth]);
 
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const hay = `${j.erp_job_id} ${j.license_plate} ${j.brand || ""} ${
-          j.model || ""
-        } ${j.sa_name || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+  const inProcessCount = monthlyJobs.filter((job) => !job.is_delivered).length;
+  const deliveredCount = monthlyJobs.length - inProcessCount;
+
+  const filteredJobs = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return monthlyJobs.filter((job) => {
+      if (job.is_delivered !== (boardTab === "delivered")) return false;
+      const text = [job.erp_job_id, job.license_plate, job.brand, job.model, job.sa_name].join(" ").toLowerCase();
+      return !query || text.includes(query);
     });
-  }, [jobs, boardTab, search]);
+  }, [monthlyJobs, boardTab, search]);
 
   async function handleImportExcel(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -250,6 +253,9 @@ export default function OperationsView({
 
   async function handleSaveManageJob() {
     if (!editingJob) return;
+    if (editingJob.is_delivered && (!editingJob.delivered_date || editingJob.delivered_date > today)) {
+      return notify("กรุณาเลือกวันที่ส่งมอบ และวันที่ต้องไม่เกินวันนี้");
+    }
     setSavingManage(true);
     try {
       const res = await fetch("/api/jobs", {
@@ -568,7 +574,7 @@ export default function OperationsView({
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => setBoardTab("in_process")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold ${boardTab === "in_process" ? "bg-[#122546] text-white" : "bg-slate-50 text-slate-600"}`}>
-                อยู่ในกระบวนการ ({jobs.filter((job) => !job.is_delivered).length})
+                อยู่ในกระบวนการ ({inProcessCount})
               </button>
               <button
                 onClick={() => setBoardTab("delivered")}
@@ -578,10 +584,20 @@ export default function OperationsView({
                     : "bg-slate-50 text-slate-600 hover:bg-sky-50"
                 }`}
               >
-                ส่งมอบแล้ว ({jobs.filter((j) => j.is_delivered).length})
+                ส่งมอบแล้ว ({deliveredCount})
               </button>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                เดือน
+                <input type="month" value={boardMonth} onChange={(event) => setBoardMonth(event.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2" />
+              </label>
+              <button type="button" onClick={() => setBoardMonth("")}
+                aria-pressed={!boardMonth} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">ทุกเดือน</button>
+              <span className="text-xs text-slate-600">{boardMonth ? (boardTab === "delivered" ? "นับตามวันที่ส่งมอบ" : "นับตามวันที่รถเข้า") : "แสดงทุกเดือน รวมรายการที่ไม่ระบุวันที่"}</span>
+            </div>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -641,6 +657,7 @@ export default function OperationsView({
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs">
                         <div>เข้า: {job.check_in_date || "-"}</div>
+                        {job.is_delivered && <div className="font-semibold text-teal-800">ส่งมอบ: {job.delivered_date || "ไม่ระบุ"}</div>}
                         <div className="text-amber-600 font-semibold">
                           เป้า: {job.target_finish_date || "-"}
                         </div>
@@ -920,12 +937,19 @@ export default function OperationsView({
                         setEditingJob({
                           ...editingJob,
                           is_delivered: e.target.checked,
+                          delivered_date: e.target.checked ? editingJob.delivered_date || today : null,
                         })
                       }
                       className="accent-[#2c4874]"
                     />
                     ยืนยัน &ldquo;ส่งมอบรถให้ลูกค้าแล้ว&rdquo;
                   </label>
+                  {editingJob.is_delivered && <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                    วันที่ส่งมอบ
+                    <input type="date" required max={today} value={editingJob.delivered_date ?? ""}
+                      onChange={(event) => setEditingJob({ ...editingJob, delivered_date: event.target.value || null })}
+                      className="rounded-lg border border-slate-300 px-3 py-2" />
+                  </label>}
                 </div>
 
               </div>

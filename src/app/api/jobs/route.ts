@@ -300,8 +300,13 @@ export async function POST(req: NextRequest) {
       const jobStatus = isDelivered
         ? "12.ส่งมอบแล้ว"
         : String(body.job_status || "10.กำลังซ่อม");
-      const actualFinishDate = body.actual_finish_date || (isDelivered ? today : null);
-      const deliveredDate = isDelivered ? body.delivered_date || today : null;
+      const actualFinishDate = body.actual_finish_date || (isDelivered ? body.delivered_date || null : null);
+      const deliveredDate = isDelivered ? String(body.delivered_date ?? "") : null;
+      if (deliveredDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(deliveredDate) ||
+          !Number.isFinite(Date.parse(deliveredDate)) || new Date(deliveredDate).toISOString().slice(0, 10) !== deliveredDate ||
+          deliveredDate > today)) {
+        return NextResponse.json({ error: "กรุณาระบุวันที่ส่งมอบที่ถูกต้องและไม่เกินวันนี้" }, { status: 400 });
+      }
       const changedBy = viewer.id;
 
       const incomingParts: Record<string, unknown>[] = Array.isArray(body.parts)
