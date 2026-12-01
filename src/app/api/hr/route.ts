@@ -1,3 +1,4 @@
+import { hashPassword, isNewPasswordValid } from "@/lib/password";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getBangkokDate, getBangkokTime } from "@/lib/helpers";
@@ -223,21 +224,31 @@ export async function POST(req: NextRequest) {
       if (!employee_code || !username || !full_name) {
         return NextResponse.json({ error: "กรอกรหัสพนักงาน ชื่อผู้ใช้ และชื่อ-นามสกุลให้ครบ" }, { status: 400 });
       }
+      const suppliedPassword = typeof password === "string" ? password.trim() : "";
+      const [existingAccount] = await sql`SELECT id FROM users WHERE username = ${String(username).trim()}`;
+      if ((!existingAccount || suppliedPassword) && !isNewPasswordValid(suppliedPassword)) {
+        return NextResponse.json({ error: "กรุณาตั้งรหัสผ่านอย่างน้อย 8 ตัวอักษร และไม่เกิน 1,024 ไบต์" }, { status: 400 });
+      }
+      const passwordHash = suppliedPassword ? await hashPassword(suppliedPassword) : null;
       const targetBranchId = isGlobalAdmin(user.role) ? (branch_id ? Number(branch_id) : user.branch_id) : user.branch_id;
       const targetRole = isGlobalAdmin(user.role) ? (role || "staff") : "staff";
 
-      const [saved] = await sql`
+      const [saved] = !passwordHash && existingAccount ? await sql`
+        UPDATE users SET full_name = ${String(full_name).trim()}, role = ${targetRole},
+          department = ${String(department || "ทั่วไป").trim()}, branch_id = ${targetBranchId}, is_active = TRUE
+        WHERE id = ${existingAccount.id} RETURNING id, employee_code, username, full_name, role, department, branch_id
+      ` : await sql`
         INSERT INTO users (employee_code, username, password_hash, full_name, role, department, branch_id, is_active)
-        VALUES (
+        SELECT
           ${String(employee_code).trim()},
           ${String(username).trim()},
-          ${String(password || "1234")},
+          ${passwordHash},
           ${String(full_name).trim()},
           ${targetRole},
           ${String(department || "ทั่วไป").trim()},
           ${targetBranchId},
           TRUE
-        )
+        WHERE ${passwordHash}::text IS NOT NULL
         ON CONFLICT (username) DO UPDATE SET
           full_name = EXCLUDED.full_name,
           role = EXCLUDED.role,
