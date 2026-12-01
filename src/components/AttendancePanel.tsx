@@ -151,6 +151,8 @@ export default function AttendancePanel({ management = false }: { management?: b
     }
   }
 
+  const [locating, setLocating] = useState(false);
+
   async function handleGpsCheckin() {
     setMessage("");
     setOutside(null);
@@ -158,8 +160,10 @@ export default function AttendancePanel({ management = false }: { management?: b
       setMessage("อุปกรณ์นี้ไม่รองรับ GPS กรุณาแจ้ง Manager/HR ลงเวลาด้วยมือ");
       return;
     }
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        try {
         const res = await fetch("/api/hr", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -179,11 +183,18 @@ export default function AttendancePanel({ management = false }: { management?: b
             ? `เช็กอินสำเร็จที่ ${data.branch_name || "สาขาของบัญชี"} (ระยะห่าง ${data.distance_meters} ม. / รัศมีที่ตั้งไว้ ${data.radius_meters} ม.)`
             : data.error
         );
-        await loadHr();
+        if (res.ok) await loadHr();
+        } catch {
+          setMessage("เชื่อมต่อระบบไม่สำเร็จ กรุณาตรวจประวัติก่อนเช็กอินซ้ำ");
+        } finally {
+          setLocating(false);
+        }
       },
       () => {
+        setLocating(false);
         setMessage("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตตำแหน่งหรือแจ้ง Manager/HR ลงเวลาด้วยมือ");
-      }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
   }
 
@@ -285,6 +296,14 @@ export default function AttendancePanel({ management = false }: { management?: b
   const monthly = (hrData.month === month ? hrData.monthly : []).filter(matches);
   return (
     <div className="space-y-5">
+      {!management && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 className="font-semibold text-[#122546]">เช็กอินของฉัน · {hrData.branches.find((branch) => branch.id === hrData.currentUser.branch_id)?.branch_name ?? "ยังไม่ได้กำหนดสาขา"}</h2>
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <button type="button" onClick={handleGpsCheckin} disabled={locating} className="rounded-lg bg-[#122546] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locating ? "กำลังตรวจตำแหน่ง…" : "เช็กอินเข้างาน"}</button>
+        <button type="button" onClick={handleCheckout} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold">เช็กเอาต์</button>
+      </div>
+      </section>}
+      {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
       {management && tab === "history" && <div className="flex flex-wrap gap-2">
         {["admin", "owner"].includes(hrData.currentUser.role) && <select aria-label="กรองสาขา" value={branch} onChange={(e) => { setBranch(e.target.value); setEmployee(""); }} className="rounded border p-2">
           <option value="">ทุกสาขา</option>{hrData.branches.map((item) => <option key={item.id} value={item.id}>{item.branch_name}</option>)}
@@ -384,15 +403,7 @@ export default function AttendancePanel({ management = false }: { management?: b
             </tr>)}</tbody></table>}
         {hrData.date === date && !hrData.attendance.length && <p className="text-sm text-slate-500">ยังไม่มีข้อมูลในวันที่เลือก</p>}
       </section>}
-      {!management && <>
-        <h2 className="font-semibold text-[#122546]">เช็กอินของฉัน · {hrData.branches.find((branch) => branch.id === hrData.currentUser.branch_id)?.branch_name ?? "ยังไม่ได้กำหนดสาขา"}</h2>
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-4">
-        <button type="button" onClick={handleGpsCheckin} className="rounded-lg bg-[#122546] px-4 py-2 text-sm font-semibold text-white">เช็กอินเข้างาน</button>
-        <button type="button" onClick={handleCheckout} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold">เช็กเอาต์</button>
-      </div>
-      <HrCalendar management={false} attendanceRevision={attendanceRevision} />
-      </>}
-      {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
+      {!management && <HrCalendar management={false} attendanceRevision={attendanceRevision} />}
         <div className="space-y-6">
           <section className="grid md:grid-cols-2 gap-6">
             {!management && <form onSubmit={handleRequestLeave} className="bg-white p-5 rounded-xl shadow-sm space-y-3">

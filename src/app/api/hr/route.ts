@@ -393,7 +393,7 @@ export async function POST(req: NextRequest) {
             AND (${isGlobalAdmin(user.role)} OR branch_id = ${user.branch_id}) FOR UPDATE
         ), recorded AS (
           INSERT INTO attendance (work_date, user_id, branch_id, check_in_at, check_in_lat, check_in_lng, distance_meters, location_status, status, device_id)
-          SELECT work_date, user_id, branch_id, requested_at, lat, lng, distance_meters, 'out_of_range_approved',
+          SELECT work_date, user_id, branch_id, requested_at, lat, lng, ROUND(distance_meters)::integer, 'out_of_range_approved',
             ${status}, device_id
           FROM candidate WHERE ${decision} = 'approved'
           ON CONFLICT (work_date, user_id) DO UPDATE SET
@@ -459,12 +459,13 @@ export async function POST(req: NextRequest) {
     }
     if (action === "request_outside_checkin") return NextResponse.json({ error: "อยู่ในรัศมีสาขาแล้ว กรุณาเช็กอินตามปกติ" }, { status: 400 });
     const status = await scheduledAttendanceStatus(user.id, Number(b.id), workDate, new Date());
+    const storedDistance = Math.round(rawDistance);
     const [saved] = await sql`
       INSERT INTO attendance (
         work_date, user_id, branch_id, check_in_at, status, location_status, check_in_lat, check_in_lng, distance_meters, device_id
       )
       VALUES (
-        ${workDate}::date, ${user.id}, ${b.id}, NOW(), ${status}, 'in_range', ${lat}, ${lng}, ${distance}, ${deviceId}
+        ${workDate}::date, ${user.id}, ${b.id}, NOW(), ${status}, 'in_range', ${lat}, ${lng}, ${storedDistance}, ${deviceId}
       )
       ON CONFLICT (work_date, user_id) DO UPDATE SET
         check_in_at = COALESCE(attendance.check_in_at, NOW()),
@@ -472,7 +473,7 @@ export async function POST(req: NextRequest) {
         location_status = 'in_range',
         check_in_lat = ${lat},
         check_in_lng = ${lng},
-        distance_meters = ${distance},
+        distance_meters = EXCLUDED.distance_meters,
         device_id = COALESCE(${deviceId}, attendance.device_id)
       WHERE attendance.check_in_at IS NULL AND attendance.status NOT IN ('leave', 'holiday')
       RETURNING *
