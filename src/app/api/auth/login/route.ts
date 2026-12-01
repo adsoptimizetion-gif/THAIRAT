@@ -1,53 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { sql } from "@/lib/db";
-
-const SESSION_COOKIE = "repairops_session";
-
-export async function GET(req: NextRequest) {
-  try {
-    const raw = req.cookies.get(SESSION_COOKIE)?.value;
-    if (!raw) return NextResponse.json({ user: null, branches: [] });
-
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-    const userId = Number(parsed?.id);
-    if (!userId) return NextResponse.json({ user: null, branches: [] });
-
-    const [user] = await sql`
-      SELECT
-        u.id,
-        u.employee_code,
-        u.username,
-        u.full_name,
-        u.role,
-        u.department,
-        u.branch_id,
-        b.branch_name
-      FROM users u
-      LEFT JOIN branches b ON b.id = u.branch_id
-      WHERE u.id = ${userId} AND u.is_active = TRUE
-      LIMIT 1
-    `;
-
-    if (!user) return NextResponse.json({ user: null, branches: [] });
-
-    const branches = await sql`
-      SELECT id, branch_code, branch_name, lat, lng, radius_meters
-      FROM branches
-      WHERE is_active = TRUE
-      ORDER BY id ASC
-    `;
-
-    return NextResponse.json({ user, branches });
-  } catch {
-    return NextResponse.json({ user: null, branches: [] });
-  }
-}
+import {
+  DEVICE_COOKIE,
+  SESSION_COOKIE,
+  signSession,
+  type UserRole,
+} from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const username = String(body.username || "").trim();
-    const password = String(body.password || "").trim();
+    const username = String(body.username ?? "").trim();
+    const password = String(body.password ?? "");
 
     if (!username || !password) {
       return NextResponse.json(
@@ -56,66 +21,90 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [user] = await sql`
-      SELECT
-        u.id,
-        u.employee_code,
-        u.username,
-        u.password_hash,
-        u.full_name,
-        u.role,
-        u.department,
-        u.branch_id,
-        b.branch_name,
-        u.is_active
-      FROM users u
-      LEFT JOIN branches b ON b.id = u.branch_id
-      WHERE LOWER(u.username) = LOWER(${username})
+    const users = await sql`
+      SELECT id, username, password_hash, full_name, role, department, branch_id, is_active
+      FROM users
+      WHERE LOWER(username) = LOWER(${username})
       LIMIT 1
     `;
 
-    if (!user || !user.is_active || user.password_hash !== password) {
+    if (users.length === 0) {
       return NextResponse.json(
         { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" },
         { status: 401 }
       );
     }
 
-    const sessionUser = {
-      id: user.id,
-      employee_code: user.employee_code,
-      username: user.username,
-      full_name: user.full_name,
-      role: user.role,
-      department: user.department,
-      branch_id: user.branch_id,
-      branch_name: user.branch_name || "สำนักงานใหญ่",
-    };
+    const u = users[0];
+    if (!u.is_active) {
+      return NextResponse.json(
+        { error: "บัญชีผู้ใช้นี้ถูกปิดใช้งาน" },
+        { status: 403 }
+      );
+    }
 
-    const branches = await sql`
-      SELECT id, branch_code, branch_name, lat, lng, radius_meters
-      FROM branches
-      WHERE is_active = TRUE
-      ORDER BY id ASC
+    // รองรับรหัสผ่านแบบ plain text (เช่น '1234') หรือรูปแบบ 'plain:1234'
+    const storedPass = String(u.password_hash ?? "");
+    const isValid = storedPass === password || storedPass === `plain:${password}`;
+    if (!isValid) {
+      return NextResponse.json(
+        { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" },
+        { status: 401 }
+      );
+    }
+
+    const existingDeviceId = req.cookies.get(DEVICE_COOKIE)?.value;
+    const deviceId =
+      existingDeviceId && existingDeviceId.trim().length > 0
+        ? existingDeviceId
+        : crypto.randomUUID();
+
+    const userAgent = req.headers.get("user-agent") || "unknown";
+    const ipAddress =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "unknown";
+
+    await sql`
+      INSERT INTO login_audit_logs (user_id, username, device_id, user_agent, ip_address)
+      VALUES (${u.id}, ${u.username}, ${deviceId}, ${userAgent}, ${ipAddress})
     `;
 
-    const token = Buffer.from(JSON.stringify(sessionUser), "utf8").toString("base64url");
-    const res = NextResponse.json({ user: sessionUser, branches });
-    res.cookies.set(SESSION_COOKIE, token, {
+    const sessionUser = {
+      id: Number(u.id),
+      username: String(u.username),
+      full_name: String(u.full_name),
+      role: u.role as UserRole,
+      department: String(u.department ?? "ทั่วไป"),
+      branch_id: u.branch_id ? Number(u.branch_id) : null,
+    };
+
+    const res = NextResponse.json({
+      ok: true,
+      user: sessionUser,
+      device_id: deviceId,
+    });
+
+    res.cookies.set(SESSION_COOKIE, signSession(sessionUser), {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });
+
+    res.cookies.set(DEVICE_COOKIE, deviceId, {
+      httpOnly: false,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+
     return res;
   } catch (err) {
     console.error("POST /api/auth/login error:", err);
-    return NextResponse.json({ error: "เชื่อมต่อฐานข้อมูลไม่สำเร็จ" }, { status: 500 });
+    return NextResponse.json(
+      { error: "เชื่อมต่อฐานข้อมูลไม่สำเร็จ" },
+      { status: 500 }
+    );
   }
-}
-
-export async function DELETE() {
-  const res = NextResponse.json({ success: true });
-  res.cookies.delete(SESSION_COOKIE);
-  return res;
 }
