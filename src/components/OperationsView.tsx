@@ -238,7 +238,7 @@ export default function OperationsView({
       qty: 1,
       assigned_user_id: null,
       share_weight: 1,
-      part_status: "pending",
+      part_status: "completed",
       work_date: null,
     };
     setEditingJob({
@@ -879,7 +879,7 @@ export default function OperationsView({
       {/* ======================================================== */}
       {editingJob && (
         <div
-          onClick={() => setEditingJob(null)}
+          onClick={() => { setWorkStation(""); setEditingJob(null); }}
           className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[130] flex items-center justify-center p-4"
         >
           <div
@@ -898,7 +898,7 @@ export default function OperationsView({
                 </p>
               </div>
               <button
-                onClick={() => setEditingJob(null)}
+                onClick={() => { setWorkStation(""); setEditingJob(null); }}
                 className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -932,22 +932,41 @@ export default function OperationsView({
 
               {/* 2. ตารางชิ้นงานและผูกช่างผู้รับผิดชอบ */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-3">
+                <div role="group" aria-label="เลือกสถานีชิ้นงาน" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                  {[...new Set([...STATIONS_12, "ส่งจ๊อบ", ...editingJob.parts.map((part) => part.station_code)])].map((station, index) => {
+                    const active = station === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ");
+                    const items = editingJob.parts.filter((part) => part.station_code === station);
+                    const unassigned = items.filter((part) => !part.assigned_user_id).length;
+                    const color = [
+                      "border-indigo-300 bg-indigo-50 text-indigo-950", "border-sky-300 bg-sky-50 text-sky-950",
+                      "border-violet-300 bg-violet-50 text-violet-950", "border-teal-300 bg-teal-50 text-teal-950",
+                      "border-amber-300 bg-amber-50 text-amber-950", "border-rose-300 bg-rose-50 text-rose-950",
+                      "border-emerald-300 bg-emerald-50 text-emerald-950", "border-blue-300 bg-blue-50 text-blue-950",
+                      "border-fuchsia-300 bg-fuchsia-50 text-fuchsia-950", "border-orange-300 bg-orange-50 text-orange-950",
+                      "border-cyan-300 bg-cyan-50 text-cyan-950", "border-lime-300 bg-lime-50 text-lime-950",
+                    ][index] || "border-slate-300 bg-slate-50 text-slate-900";
+                    return (
+                      <button key={station} type="button" aria-pressed={active} onClick={() => setWorkStation(station)}
+                        className={`min-h-14 rounded-lg border px-2 py-2 text-left text-xs ${color} ${active ? "ring-2 ring-[#122546] ring-offset-1" : ""}`}>
+                        <strong className="block">{station}</strong>
+                        <span className="block">{!items.length ? "○ ยังไม่ได้จัดการ" : unassigned ? `⚠ ยังไม่เลือกช่าง ${unassigned}` : `${items.length} รายการ · มีผู้รับผิดชอบ`}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-slate-600">หากไม่มีงานในสถานีนี้ ให้ข้ามได้ · ชิ้นงานใหม่ตั้งเป็น “เสร็จสิ้น” กรุณาเลือกช่างก่อนบันทึก</p>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-800">
                     ชิ้นงานสถานี {workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ"}
                   </h4>
                   <div className="flex flex-wrap items-center gap-2">
-                    <select aria-label="สถานีสำหรับบันทึกช่าง" value={workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ"}
-                      onChange={(event) => setWorkStation(event.target.value)}
-                      className={`rounded-lg px-3 py-2 font-semibold text-white ${["bg-slate-800","bg-indigo-800","bg-violet-800","bg-blue-800"][Math.max(0, STATIONS_12.indexOf(workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ")) % 4]}`}>
-                      {[...new Set(["ส่งจ๊อบ", ...STATIONS_12, ...editingJob.parts.map((part) => part.station_code)])].map((station) => <option key={station}>{station}</option>)}
-                    </select>
+
                     <select aria-label="เพิ่มชิ้นของรถเข้าสถานี" value="" onChange={(event) => {
                       if (!event.target.value) return;
                       const source = editingJob.parts[Number(event.target.value)];
                       const station = workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ";
                       if (editingJob.parts.some((part) => part.station_code === station && part.part_category === source.part_category && part.part_name === source.part_name)) return;
-                      setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...source, id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "pending", work_date: null }] });
+                      setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...source, id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "completed", work_date: null }] });
                     }} className="rounded-lg border p-2 text-xs">
                       <option value="">เพิ่มจากชิ้นของรถคันนี้</option>
                       {editingJob.parts.map((part, index, parts) => parts.findIndex((item) => item.part_name === part.part_name && item.part_category === part.part_category) === index &&
@@ -966,7 +985,7 @@ export default function OperationsView({
                           if (!checked.length) return notify("กรุณาเลือกชิ้นงาน");
                           const station = workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ";
                           const additions = checked.map((input): JobPartItem => ({ ...editingJob.parts[Number(input.value)],
-                            id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "pending", work_date: null }));
+                            id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "completed", work_date: null }));
                           setEditingJob({ ...editingJob, parts: [...editingJob.parts, ...additions] });
                           if (panel) panel.open = false;
                         }}>เพิ่มพร้อมกัน</button>
@@ -1095,7 +1114,7 @@ export default function OperationsView({
                             </select>
                           </td>
                           <td className="py-2.5 px-2 text-center">
-                            <button type="button" className="rounded border px-2 py-1" onClick={() => setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...part, id: undefined, assigned_user_id: null, assigned_user_name: null, part_status: "pending", work_date: null }] })}>เพิ่มช่าง</button>
+                            <button type="button" className="rounded border px-2 py-1" onClick={() => setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...part, id: undefined, assigned_user_id: null, assigned_user_name: null, part_status: "completed", work_date: null }] })}>เพิ่มช่าง</button>
                             <button
                               type="button"
                               onClick={() => {
@@ -1130,7 +1149,7 @@ export default function OperationsView({
             <div className="bg-white border-t border-slate-200 px-6 py-4 flex justify-end gap-2.5">
               <button
                 type="button"
-                onClick={() => setEditingJob(null)}
+                onClick={() => { setWorkStation(""); setEditingJob(null); }}
                 className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
               >
                 ยกเลิก
