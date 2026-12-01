@@ -18,6 +18,12 @@ export async function GET(req: NextRequest) {
     const user = await getSessionUser();
     if (!user) return reply("กรุณาเข้าสู่ระบบ", 401);
     if (!await schemaReady()) return reply("ยังไม่ได้ติดตั้งตารางกะและ OT", 503);
+    if (req.nextUrl.searchParams.get("view") === "pending-count") {
+      if (!isManagerOrHR(user.role)) return reply("ไม่มีสิทธิ์ดูคำขอ", 403);
+      const [entry] = await sql`SELECT COUNT(*)::int AS count FROM hr_overtime
+        WHERE state='pending' AND (${isGlobalAdmin(user.role)} OR branch_id=${user.branch_id})`;
+      return NextResponse.json({ count: entry.count });
+    }
     const month = req.nextUrl.searchParams.get("month") || "";
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return reply("เดือนที่เลือกไม่ถูกต้อง");
     const start = month + "-01";
@@ -96,15 +102,23 @@ export async function POST(req: NextRequest) {
                  CASE WHEN working THEN
                   (${date}::date+ends_at+CASE WHEN ends_at<starts_at THEN INTERVAL '1 day' ELSE INTERVAL '0' END) AT TIME ZONE 'Asia/Bangkok' END AS ends
           FROM calendar
-        )
+        ), overlap AS (
+          SELECT 1 FROM hr_overtime WHERE user_id=${user.id} AND state IN ('pending','approved')
+            AND requested_start<${end}::timestamptz AND requested_end>${start}::timestamptz
+        ), saved AS (
         INSERT INTO hr_overtime (user_id,branch_id,work_date,requested_start,requested_end,reason,shift_start,shift_end)
         SELECT ${user.id},${user.branch_id},${date}::date,${start}::timestamptz,${end}::timestamptz,${reason},starts,ends FROM shift
         WHERE NOT COALESCE(${start}::timestamptz>=starts AND ${end}::timestamptz<=ends,false)
-          AND NOT EXISTS (SELECT 1 FROM hr_overtime WHERE user_id=${user.id} AND state IN ('pending','approved')
-             AND requested_start<${end}::timestamptz AND requested_end>${start}::timestamptz)
-        RETURNING id`,
+          AND NOT EXISTS (SELECT 1 FROM overlap)
+        RETURNING id
+        )
+        SELECT (SELECT id FROM saved) AS id, EXISTS (SELECT 1 FROM shift) AS has_shift,
+          EXISTS (SELECT 1 FROM overlap) AS overlaps`,
       ]);
-      return row ? NextResponse.json({ ok:true }) : reply("ยังไม่มีกะสำหรับวันนั้น หรือช่วง OT ซ้อนคำขอเดิม/อยู่ในกะทั้งหมด",409);
+      if (row.id) return NextResponse.json({ ok:true });
+      if (!row.has_shift) return reply("ยังไม่มีกะที่มีผลในวันที่ขอ ให้ HR ตั้งกะโดยกำหนดวันเริ่มใช้ไม่เกินวันที่ขอ OT",409);
+      if (row.overlaps) return reply("ช่วงเวลาซ้อนกับคำขอ OT ที่รออนุมัติหรืออนุมัติแล้ว",409);
+      return reply("เวลาที่ขออยู่ในกะปกติทั้งหมด กรุณาเลือกช่วงนอกกะ",409);
     }
 
     const id = Number(body.id);

@@ -85,6 +85,28 @@ export default function AttendancePanel({ management = false }: { management?: b
   const [outsideReason, setOutsideReason] = useState("");
   const [outsideBusy, setOutsideBusy] = useState(false);
   const [tab, setTab] = useState("history");
+  const [pendingOt, setPendingOt] = useState(0);
+  useEffect(() => {
+    if (!management) return;
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const response = await fetch("/api/hr/overtime?view=pending-count", { cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const { count } = await response.json();
+          if (!controller.signal.aborted) setPendingOt(Number(count) || 0);
+        }
+      } catch { /* Keep the last confirmed count until the next refresh. */ }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [management, tab]);
   const [branch, setBranch] = useState("");
   const [employee, setEmployee] = useState("");
   const [month, setMonth] = useState(() => getBangkokDate().slice(0, 7));
@@ -328,6 +350,10 @@ export default function AttendancePanel({ management = false }: { management?: b
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
       </nav>}
+      {management && pendingOt > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+        <strong>มีคำขอ OT รออนุมัติ {pendingOt} รายการ</strong>
+        <button type="button" className="underline" onClick={() => setTab("overtime")}>เปิดคำขอ OT</button>
+      </div>}
       {management && hrData.loginLogs.some((log) => log.account_count > 1) && (
         <section role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
           <strong>พบหลายบัญชีใช้ Device ID เดียวกัน</strong>
