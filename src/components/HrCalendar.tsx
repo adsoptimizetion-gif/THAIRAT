@@ -8,7 +8,7 @@ const field = "rounded-lg border border-slate-300 px-3 py-2 text-sm";
 const labels: Record<string,string> = {present:"มาทำงาน",late:"มาสาย",leave:"ลา",absent:"ขาดงาน",holiday:"วันหยุด"};
 const show = (time: string | null) => time ? new Date(time).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit"}) : "—";
 
-export default function HrCalendar({ management }: { management:boolean }) {
+export default function HrCalendar({ management, attendanceRevision = 0 }: { management:boolean; attendanceRevision?:number }) {
   const today = getBangkokDate();
   const [month,setMonth] = useState(today.slice(0,7));
   const [data,setData] = useState<CalendarData | null>(null);
@@ -28,7 +28,7 @@ export default function HrCalendar({ management }: { management:boolean }) {
         setData(result);
       }).catch((err) => { if (!controller.signal.aborted) { setData(null); setNotice(err.message || "โหลดปฏิทินไม่สำเร็จ"); } });
     return () => controller.abort();
-  },[month,management,revision]);
+  },[month,management,revision,attendanceRevision]);
 
   async function save(body: object) {
     if (busy) return;
@@ -63,7 +63,7 @@ export default function HrCalendar({ management }: { management:boolean }) {
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {!data && !notice && <p>กำลังโหลดปฏิทิน…</p>}
     {data && <>
-      <div className="grid grid-cols-7 gap-1 text-xs">
+      <div className="grid grid-cols-7 gap-1 text-[10px] sm:text-xs">
         {["อา.","จ.","อ.","พ.","พฤ.","ศ.","ส."].map((d) => <div className="p-1 text-center font-semibold" key={d}>{d}</div>)}
         {Array.from({length:start},(_,index) => <span key={"blank"+index}/>)}
         {Array.from({length:count},(_,index) => {
@@ -75,11 +75,14 @@ export default function HrCalendar({ management }: { management:boolean }) {
             <span className="font-semibold">{index+1}</span>
             {events.length > 0 && <span className="block truncate">วันหยุด {events.length>1 ? events.length : ""}</span>}
             {log && <span className="block truncate">{labels[log.status] ?? log.status}</span>}
+            {log?.check_in_at && <span className="block whitespace-nowrap tabular-nums">เข้า {show(log.check_in_at)}</span>}
+            {log?.check_out_at && <span className="block whitespace-nowrap tabular-nums">ออก {show(log.check_out_at)}</span>}
           </button>;
         })}
       </div>
       <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
         <strong>{active}</strong>
+        {!management && !selected && <p>ไม่มีรายการลงเวลา</p>}
         {!management && selected && <p>{labels[selected.status] ?? selected.status} · เข้า {show(selected.check_in_at)} · ออก {show(selected.check_out_at)}</p>}
         {holidays.filter((h) => h.date===active).map((h) => <div className="flex flex-wrap items-center gap-2" key={h.id}>
           <span>{h.title} · {h.branch_name || "ทุกสาขา"}</span>

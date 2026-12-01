@@ -90,6 +90,7 @@ export default function AttendancePanel({ management = false }: { management?: b
   const [month, setMonth] = useState(() => getBangkokDate().slice(0, 7));
   const [monthStatus, setMonthStatus] = useState("");
   const [date, setDate] = useState(getBangkokDate);
+  const [attendanceRevision, setAttendanceRevision] = useState(0);
   const [hrData, setHrData] = useState<HrState | null>(null);
   const [message, setMessage] = useState("");
 
@@ -118,6 +119,7 @@ export default function AttendancePanel({ management = false }: { management?: b
     if (res.ok) {
       const json: HrState = await res.json();
       setHrData(json);
+      setAttendanceRevision((previous) => previous + 1);
       if (json.staffList?.length && !manualUserId) {
         setManualUserId(String(json.staffList[0].id));
       }
@@ -314,7 +316,7 @@ export default function AttendancePanel({ management = false }: { management?: b
         </section>
       )}
       {(!management || tab === "overtime") && <OvertimePanel management={management} />}
-      {(management ? tab === "calendar" : true) && <HrCalendar management={management} />}
+      {management && tab === "calendar" && <HrCalendar management />}
       {management && (tab === "employment" || tab === "annual") && <HrEmployment key={tab} report={tab === "annual"} />}
       {management && tab === "devices" && (
         <section className="space-y-3 overflow-x-auto rounded-xl border bg-white p-5">
@@ -388,24 +390,7 @@ export default function AttendancePanel({ management = false }: { management?: b
         <button type="button" onClick={handleGpsCheckin} className="rounded-lg bg-[#122546] px-4 py-2 text-sm font-semibold text-white">เช็กอินเข้างาน</button>
         <button type="button" onClick={handleCheckout} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold">เช็กเอาต์</button>
       </div>
-      <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 font-semibold">ประวัติลงเวลาของฉัน</h2>
-        <input aria-label="เลือกวันที่ย้อนหลัง" type="date" value={date}
-          onChange={(e) => { if (e.target.value) { setDate(e.target.value); setMonth(e.target.value.slice(0, 7)); } }}
-          className="mb-3 rounded border p-2 text-sm" />
-        <table className="w-full min-w-[340px] text-left text-sm">
-          <thead><tr><th>วันที่</th><th>เข้างาน</th><th>เลิกงาน</th><th>สถานะ</th></tr></thead>
-          <tbody>{monthly.filter((item) => item.work_date === date).map((item) => (
-            <tr key={item.id} className="border-t border-slate-100">
-              <td className="py-2">{item.work_date.slice(0, 10)}</td>
-              <td>{formatTime(item.check_in_at)}</td>
-              <td>{formatTime(item.check_out_at)}</td>
-              <td>{attendanceLabels[item.status] ?? item.status}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-        {!monthly.some((item) => item.work_date === date) && <p className="mt-3 text-sm text-slate-500">ยังไม่มีประวัติลงเวลา</p>}
-      </section>
+      <HrCalendar management={false} attendanceRevision={attendanceRevision} />
       </>}
       {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
         <div className="space-y-6">
