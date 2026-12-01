@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
     // พนักงานทั่วไปเห็นเฉพาะข้อมูลของตนเอง ส่วน Manager/HR เห็นตามสาขา (หรือทั้งหมดถ้าเป็น owner/admin)
     const attendanceRows = canManage ? await sql`
-      SELECT u.id AS user_id, COALESCE(a.branch_id, u.branch_id) AS branch_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at, a.device_id,
+      SELECT u.id AS user_id, COALESCE(a.branch_id, u.branch_id) AS branch_id, u.full_name, a.work_date, a.check_in_at, a.check_out_at, to_jsonb(a)->>'device_id' AS device_id,
         COALESCE(a.status::text, (SELECT CASE WHEN l.status = 'approved' THEN 'leave' ELSE 'leave_pending' END
           FROM leave_requests l WHERE l.user_id = u.id AND l.status IN ('pending', 'approved')
           AND ${workDate}::date BETWEEN l.start_date AND l.end_date
@@ -125,7 +125,15 @@ export async function GET(req: NextRequest) {
       ORDER BY work_date DESC LIMIT 31
     `;
 
+    const [schema] = await sql`SELECT to_regclass('public.outside_checkin_requests') IS NOT NULL AS available`;
+    const outsideRequests = schema.available ? await sql`
+      SELECT r.id, r.work_date::text, r.requested_at, r.distance_meters, r.radius_meters, r.reason, r.state, u.full_name
+      FROM public.outside_checkin_requests r JOIN users u ON u.id = r.user_id
+      WHERE (CASE WHEN ${canManage} THEN (${globalView} OR r.branch_id = ${user.branch_id}) ELSE r.user_id = ${user.id} END)
+      ORDER BY (r.state = 'pending') DESC, r.requested_at DESC LIMIT 100
+    ` : [];
     return NextResponse.json({
+      outsideRequests,
       myAttendance,
       monthly,
       month,
@@ -333,6 +341,41 @@ export async function POST(req: NextRequest) {
     }
 
     // 5) เช็กอินด้วยตำแหน่ง (ตรวจรัศมีสาขา เช่น 1000 เมตร)
+    if (action === "review_outside_checkin") {
+      if (!canManage) return NextResponse.json({ error: "ไม่มีสิทธิ์อนุมัติ" }, { status: 403 });
+      const id = Number(body.id);
+      const decision = body.decision;
+      if (!Number.isSafeInteger(id) || id <= 0 || !["approved", "rejected"].includes(decision)) {
+        return NextResponse.json({ error: "คำขอหรือผลพิจารณาไม่ถูกต้อง" }, { status: 400 });
+      }
+      const [result] = await sql`
+        WITH candidate AS MATERIALIZED (
+          SELECT * FROM public.outside_checkin_requests WHERE id = ${id} AND state = 'pending'
+            AND (${isGlobalAdmin(user.role)} OR branch_id = ${user.branch_id}) FOR UPDATE
+        ), recorded AS (
+          INSERT INTO attendance (work_date, user_id, branch_id, check_in_at, check_in_lat, check_in_lng, distance_meters, location_status, status, device_id)
+          SELECT work_date, user_id, branch_id, requested_at, lat, lng, distance_meters, 'out_of_range_approved',
+            CASE WHEN (requested_at AT TIME ZONE 'Asia/Bangkok')::time > TIME '08:30:59.999999' THEN 'late' ELSE 'present' END, device_id
+          FROM candidate WHERE ${decision} = 'approved'
+          ON CONFLICT (work_date, user_id) DO UPDATE SET
+            branch_id = EXCLUDED.branch_id, check_in_at = EXCLUDED.check_in_at, check_in_lat = EXCLUDED.check_in_lat,
+            check_in_lng = EXCLUDED.check_in_lng, distance_meters = EXCLUDED.distance_meters,
+            location_status = EXCLUDED.location_status, status = EXCLUDED.status, device_id = EXCLUDED.device_id
+          WHERE attendance.check_in_at IS NULL AND attendance.status NOT IN ('leave', 'holiday')
+          RETURNING id
+        )
+        UPDATE public.outside_checkin_requests SET state = ${decision}, reviewed_by = ${user.id}, reviewed_at = NOW()
+        FROM candidate WHERE outside_checkin_requests.id = candidate.id
+          AND (${decision} = 'rejected' OR EXISTS (SELECT 1 FROM recorded))
+        RETURNING outside_checkin_requests.id
+      `;
+      if (!result) return NextResponse.json({ error: "คำขอถูกพิจารณาแล้ว อยู่นอกสาขา หรือมีข้อมูลลงเวลาวันนี้อยู่แล้ว" }, { status: 409 });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action !== "gps_checkin" && action !== "request_outside_checkin") {
+      return NextResponse.json({ error: "ไม่รองรับคำสั่งนี้" }, { status: 400 });
+    }
     const lat = Number(body.lat);
     const lng = Number(body.lng);
     if (body.lat == null || body.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
@@ -340,52 +383,64 @@ export async function POST(req: NextRequest) {
     }
 
     const branches = user.branch_id
-      ? await sql`SELECT id, lat, lng, radius_meters FROM branches WHERE id = ${user.branch_id} LIMIT 1`
-      : await sql`SELECT id, lat, lng, radius_meters FROM branches ORDER BY id ASC LIMIT 1`;
+      ? await sql`SELECT id, branch_name, lat, lng, radius_meters FROM branches WHERE id = ${user.branch_id} LIMIT 1`
+      : await sql`SELECT id, branch_name, lat, lng, radius_meters FROM branches ORDER BY id ASC LIMIT 1`;
 
     if (!user.branch_id || branches.length === 0 || branches[0].lat == null || branches[0].lng == null) {
       return NextResponse.json({ error: "ไม่พบข้อมูลพิกัดสาขา" }, { status: 400 });
     }
 
     const b = branches[0];
-    const radiusMeters = Number(b.radius_meters ?? 1000);
-    const distance = Number(calcDistanceMeters(lat, lng, Number(b.lat), Number(b.lng)).toFixed(1));
-
-    if (distance > radiusMeters) {
-      return NextResponse.json(
-        {
-          error: `อยู่นอกรัศมีเช็กอิน (${distance} เมตร / เกิน ${radiusMeters} เมตร) กรุณาแจ้ง Manager/HR ลงเวลาด้วยมือพร้อมเหตุผล`,
-          distance_meters: distance,
-          radius_meters: radiusMeters,
-        },
-        { status: 400 }
-      );
+    const radiusMeters = Number(b.radius_meters);
+    const branchLat = Number(b.lat), branchLng = Number(b.lng);
+    if (!Number.isFinite(radiusMeters) || radiusMeters <= 0 || !Number.isFinite(branchLat) || !Number.isFinite(branchLng) ||
+      Math.abs(branchLat) > 90 || Math.abs(branchLng) > 180) {
+      return NextResponse.json({ error: "พิกัดหรือรัศมีสาขาไม่ถูกต้อง กรุณาติดต่อผู้จัดการ" }, { status: 400 });
     }
-
+    const rawDistance = calcDistanceMeters(lat, lng, branchLat, branchLng);
+    const distance = Number(rawDistance.toFixed(1));
     const workDate = getBangkokDate();
+    if (rawDistance > radiusMeters) {
+      if (action === "request_outside_checkin") {
+        const reason = String(body.reason || "").trim();
+        if (!reason || reason.length > 500) return NextResponse.json({ error: "กรุณาระบุเหตุผลไม่เกิน 500 ตัวอักษร" }, { status: 400 });
+        const [schema] = await sql`SELECT to_regclass('public.outside_checkin_requests') IS NOT NULL AS available`;
+        if (!schema.available) return NextResponse.json({ error: "ระบบยังไม่เปิดรับคำขอเช็กอินนอกสถานที่" }, { status: 503 });
+        const [request] = await sql`
+          INSERT INTO public.outside_checkin_requests (user_id, branch_id, work_date, lat, lng, distance_meters, radius_meters, reason, device_id)
+          SELECT ${user.id}, ${b.id}, ${workDate}::date, ${lat}, ${lng}, ${distance}, ${radiusMeters}, ${reason}, ${deviceId}
+          WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE work_date = ${workDate}::date AND user_id = ${user.id}
+            AND (check_in_at IS NOT NULL OR status IN ('leave', 'holiday')))
+          ON CONFLICT (user_id, work_date) WHERE state = 'pending' DO NOTHING RETURNING id
+        `;
+        if (!request) return NextResponse.json({ error: "มีคำขอรออนุมัติหรือมีรายการลงเวลาแล้ว" }, { status: 409 });
+        return NextResponse.json({ ok: true, distance_meters: distance, radius_meters: radiusMeters, branch_name: b.branch_name });
+      }
+      return NextResponse.json({ error: "อยู่นอกรัศมีสาขา", outside: true, distance_meters: distance, radius_meters: radiusMeters, branch_name: b.branch_name }, { status: 422 });
+    }
+    if (action === "request_outside_checkin") return NextResponse.json({ error: "อยู่ในรัศมีสาขาแล้ว กรุณาเช็กอินตามปกติ" }, { status: 400 });
     const status = getBangkokTime() > "08:30" ? "late" : "present";
     const [saved] = await sql`
       INSERT INTO attendance (
-        work_date, user_id, branch_id, check_in_at, status, entry_mode, lat, lng, distance_meters, device_id
+        work_date, user_id, branch_id, check_in_at, status, location_status, check_in_lat, check_in_lng, distance_meters, device_id
       )
       VALUES (
-        ${workDate}::date, ${user.id}, ${b.id}, NOW(), ${status}, 'gps', ${lat}, ${lng}, ${distance}, ${deviceId}
+        ${workDate}::date, ${user.id}, ${b.id}, NOW(), ${status}, 'in_range', ${lat}, ${lng}, ${distance}, ${deviceId}
       )
       ON CONFLICT (work_date, user_id) DO UPDATE SET
         check_in_at = COALESCE(attendance.check_in_at, NOW()),
         status = EXCLUDED.status,
-        entry_mode = 'gps',
-        lat = ${lat},
-        lng = ${lng},
+        location_status = 'in_range',
+        check_in_lat = ${lat},
+        check_in_lng = ${lng},
         distance_meters = ${distance},
-        device_id = COALESCE(${deviceId}, attendance.device_id),
-        updated_at = NOW()
-      WHERE attendance.check_in_at IS NULL AND attendance.status <> 'leave'
+        device_id = COALESCE(${deviceId}, attendance.device_id)
+      WHERE attendance.check_in_at IS NULL AND attendance.status NOT IN ('leave', 'holiday')
       RETURNING *
     `;
 
     if (!saved) return NextResponse.json({ error: "วันนี้มีรายการลงเวลาแล้ว" }, { status: 409 });
-    return NextResponse.json({ ok: true, record: saved, distance_meters: distance, radius_meters: radiusMeters });
+    return NextResponse.json({ ok: true, record: saved, distance_meters: distance, radius_meters: radiusMeters, branch_name: b.branch_name });
   } catch (err) {
     console.error("POST /api/hr error:", err);
     return NextResponse.json({ error: "บันทึกการเช็กอินไม่สำเร็จ" }, { status: 500 });

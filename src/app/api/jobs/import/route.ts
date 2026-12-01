@@ -213,24 +213,46 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "ไม่พบหัวคอลัมน์ทะเบียนรถในไฟล์ Excel" }, { status: 400 });
     }
 
-    if (formData.get("mode") === "preview") {
-      const preview = rows.slice(0, 20).map((row) => ({
-        plate: String(row["ทะเบียนรถ"] || row["ทะเบียน"] || row["license_plate"] || "").trim(),
-        erpId: sourceJobId(row),
-      }));
-      return NextResponse.json({ preview, totalRows: rows.length });
+    const selection = rows.map((row, index) => {
+      const plate = String(row["ทะเบียนรถ"] || "").trim();
+      const erpId = sourceJobId(row);
+      const status = String(row["สเตตัส"] || "");
+      const dept = String(row["ส่งต่อแผนก"] || "").trim();
+      return { index, plate, erpId, eligible: !!(plate && plate !== "-" && erpId && !status.includes("ยกเลิก") &&
+        (!dept || dept === "ซ่อม" || status.includes("ส่งมอบ"))) };
+    });
+    const ids = [...new Set(selection.filter((row) => row.eligible).map((row) => row.erpId))];
+    const existingJobs = ids.length ? await sql`SELECT erp_job_id, branch_id FROM repair_jobs WHERE erp_job_id = ANY(${ids}::text[])` : [];
+    const existingBranches = new Map(existingJobs.map((job) => [String(job.erp_job_id), Number(job.branch_id)]));
+    const counts = new Map<string, number>();
+    for (const row of selection) if (row.eligible) counts.set(row.erpId, (counts.get(row.erpId) ?? 0) + 1);
+    const preview = selection.map((row) => ({ ...row,
+      duplicate: existingBranches.has(row.erpId),
+      repeated: (counts.get(row.erpId) ?? 0) > 1,
+      blocked: !row.eligible || (existingBranches.has(row.erpId) && existingBranches.get(row.erpId) !== Number(branchId)),
+    }));
+    if (formData.get("mode") === "preview") return NextResponse.json({ preview, totalRows: rows.length });
+
+    let selected: unknown;
+    try { selected = JSON.parse(String(formData.get("selected_rows") ?? "null")); } catch { selected = null; }
+    if (!Array.isArray(selected) || selected.length === 0 || selected.some((i) => !Number.isSafeInteger(i) || !preview[i] || preview[i].blocked)) {
+      return NextResponse.json({ error: "กรุณาเลือกใบงานที่นำเข้าได้ หรือตรวจไฟล์ใหม่หากมีข้อมูลเปลี่ยน" }, { status: 400 });
+    }
+    const selectedRows = [...new Set<number>(selected)];
+    if (new Set(selectedRows.map((i) => preview[i].erpId)).size !== selectedRows.length) {
+      return NextResponse.json({ error: "เลือกได้เพียงหนึ่งแถวต่อเลขใบงานเดียวกัน" }, { status: 400 });
     }
 
     const [batch] = await sql`
       INSERT INTO excel_import_batches (branch_id, file_name, imported_by, total_rows)
-      VALUES (${branchId}, ${file.name}, ${importedBy}, ${rows.length})
+      VALUES (${branchId}, ${file.name}, ${importedBy}, ${selectedRows.length})
       RETURNING id
     `;
 
     let insertedRows = 0;
     let updatedRows = 0;
 
-    for (let idx = 0; idx < rows.length; idx++) {
+    for (const idx of selectedRows) {
       const row = rows[idx];
       const licensePlate = String(
         row["ทะเบียนรถ"] || row["ทะเบียน"] || row["license_plate"] || ""
@@ -344,7 +366,7 @@ export async function POST(req: NextRequest) {
       totalRows: rows.length,
       insertedRows,
       updatedRows,
-      skippedRows: rows.length - insertedRows - updatedRows,
+      skippedRows: selectedRows.length - insertedRows - updatedRows,
     });
   } catch (err) {
     console.error("POST /api/jobs/import error:", err);

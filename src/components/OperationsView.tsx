@@ -82,8 +82,9 @@ export default function OperationsView({
   >("unmanaged");
   const [search, setSearch] = useState("");
   const [importing, setImporting] = useState(false);
+  const [selectedImport, setSelectedImport] = useState<number[]>([]);
   const [importPreview, setImportPreview] = useState<{
-    file: File; branch: string; total: number; rows: { plate: string; erpId: string }[];
+    file: File; branch: string; total: number; rows: { index: number; plate: string; erpId: string; duplicate: boolean; repeated: boolean; blocked: boolean }[];
   } | null>(null);
 
   const [jobs, setJobs] = useState<VehicleJob[]>([]);
@@ -171,6 +172,7 @@ export default function OperationsView({
       fd.append("file", file);
       fd.append("branch_id", branch);
       fd.append("mode", preview ? "preview" : "import");
+      if (!preview) fd.append("selected_rows", JSON.stringify(selectedImport));
 
       const res = await fetch("/api/jobs/import", {
         method: "POST",
@@ -182,6 +184,7 @@ export default function OperationsView({
         return;
       }
       if (preview) {
+        setSelectedImport([]);
         setImportPreview({ file, branch, total: data.totalRows, rows: data.preview });
         return;
       }
@@ -358,17 +361,28 @@ export default function OperationsView({
       {importPreview && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-label="ตัวอย่างไฟล์ Excel">
           <h3 className="font-semibold">ตรวจข้อมูลก่อนนำเข้า</h3>
-          <p className="mt-1 text-sm text-slate-600">{importPreview.file.name} · {importPreview.total} แถว · แสดงสูงสุด 20 แถว</p>
+          <p className="mt-1 text-sm text-slate-600">{importPreview.file.name} · {importPreview.total} แถว · เลือก {selectedImport.length} แถว</p>
+          <button type="button" className="mt-2 rounded border px-2 py-1 text-sm" onClick={() => setSelectedImport(importPreview.rows.filter((r) => !r.blocked && !r.duplicate && !r.repeated).map((r) => r.index))}>เลือกใบงานใหม่ทั้งหมด</button>
           <div className="my-3 max-h-56 overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead><tr><th>เลขงาน ERP</th><th>ทะเบียน</th></tr></thead>
-              <tbody>{importPreview.rows.map((row, index) => (
-                <tr key={index} className="border-t border-slate-100"><td className="py-2">{row.erpId || "—"}</td><td>{row.plate || "—"}</td></tr>
+              <thead><tr><th>เลือก</th><th>เลขงาน ERP</th><th>ทะเบียน</th><th>สถานะ</th></tr></thead>
+              <tbody>{importPreview.rows.map((row) => (
+                <tr key={row.index} className={row.repeated || row.duplicate ? "border-t bg-red-50 text-red-900" : "border-t"}>
+                  <td><input type="checkbox" aria-label={`เลือกใบงานแถว ${row.index + 1}`} checked={selectedImport.includes(row.index)}
+                    disabled={importing || row.blocked} onChange={(event) => {
+                      const checked = event.target.checked;
+                      setSelectedImport((current) => checked
+                        ? [...current.filter((i) => importPreview.rows[i].erpId !== row.erpId), row.index]
+                        : current.filter((i) => i !== row.index));
+                    }} /></td>
+                  <td className="py-2">{row.erpId || "—"}</td><td>{row.plate || "—"}</td>
+                  <td>{row.blocked ? "นำเข้าไม่ได้" : row.repeated ? (row.duplicate ? "ซ้ำในไฟล์และในระบบ · อัปเดต" : "ซ้ำในไฟล์ · เลือกหนึ่งแถว") : row.duplicate ? "มีในระบบ · อัปเดต" : "ใบงานใหม่"}</td>
+                </tr>
               ))}</tbody>
             </table>
           </div>
           <div className="flex gap-2">
-            <button type="button" disabled={importing} onClick={() => submitExcel(importPreview.file, importPreview.branch, false)}
+            <button type="button" disabled={importing || selectedImport.length === 0} onClick={() => submitExcel(importPreview.file, importPreview.branch, false)}
               className="rounded-lg bg-[#122546] px-4 py-2 text-sm text-white disabled:opacity-50">ยืนยันนำเข้า</button>
             <button type="button" disabled={importing} onClick={() => setImportPreview(null)}
               className="rounded-lg border border-slate-200 px-4 py-2 text-sm">ยกเลิก</button>

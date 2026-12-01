@@ -15,6 +15,7 @@ interface BranchItem {
 
 type MonthRow = { id: number; user_id: number; branch_id: number; full_name: string; work_date: string; check_in_at: string | null; check_out_at: string | null; status: string };
 interface HrState {
+  outsideRequests: { id: number; full_name: string; work_date: string; requested_at: string; distance_meters: number; radius_meters: number; reason: string; state: "pending" | "approved" | "rejected" }[];
   month: string;
   monthly: MonthRow[];
   currentUser: {
@@ -77,6 +78,9 @@ function formatTime(value: string | null) {
 
 export default function AttendancePanel({ management = false }: { management?: boolean }) {
 
+  const [outside, setOutside] = useState<{ lat: number; lng: number; distance: number; radius: number; branch: string } | null>(null);
+  const [outsideReason, setOutsideReason] = useState("");
+  const [outsideBusy, setOutsideBusy] = useState(false);
   const [tab, setTab] = useState("history");
   const [branch, setBranch] = useState("");
   const [employee, setEmployee] = useState("");
@@ -144,6 +148,7 @@ export default function AttendancePanel({ management = false }: { management?: b
 
   async function handleGpsCheckin() {
     setMessage("");
+    setOutside(null);
     if (!navigator.geolocation) {
       setMessage("อุปกรณ์นี้ไม่รองรับ GPS กรุณาแจ้ง Manager/HR ลงเวลาด้วยมือ");
       return;
@@ -160,9 +165,13 @@ export default function AttendancePanel({ management = false }: { management?: b
           }),
         });
         const data = await res.json();
+        if (data.outside) {
+          setOutside({ lat: pos.coords.latitude, lng: pos.coords.longitude, distance: data.distance_meters,
+            radius: data.radius_meters, branch: data.branch_name || "สาขาของบัญชี" });
+        }
         setMessage(
           res.ok
-            ? `เช็กอินสำเร็จ (ระยะห่าง ${data.distance_meters} ม. / รัศมีที่ตั้งไว้ ${data.radius_meters} ม.)`
+            ? `เช็กอินสำเร็จที่ ${data.branch_name || "สาขาของบัญชี"} (ระยะห่าง ${data.distance_meters} ม. / รัศมีที่ตั้งไว้ ${data.radius_meters} ม.)`
             : data.error
         );
         await loadHr();
@@ -171,6 +180,24 @@ export default function AttendancePanel({ management = false }: { management?: b
         setMessage("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตตำแหน่งหรือแจ้ง Manager/HR ลงเวลาด้วยมือ");
       }
     );
+  }
+
+  async function submitOutside(data: Record<string, unknown>, success: string) {
+    setOutsideBusy(true);
+    try {
+      const response = await fetch("/api/hr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const result = await response.json();
+      setMessage(response.ok ? success : result.error);
+      if (response.ok) {
+        setOutside(null);
+        setOutsideReason("");
+        await loadHr();
+      }
+    } catch {
+      setMessage("เชื่อมต่อระบบไม่สำเร็จ กรุณาตรวจสถานะก่อนลองใหม่");
+    } finally {
+      setOutsideBusy(false);
+    }
   }
 
   async function handleSaveRadius(e: React.FormEvent) {
@@ -273,7 +300,7 @@ export default function AttendancePanel({ management = false }: { management?: b
             {" · "}{row.full_name} · {formatTime(row.check_in_at)} – {formatTime(row.check_out_at)}</li>)}</ul>}
       </section>}
       {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
-        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"]].map(([key,label]) =>
+        {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"],["outside","เช็กอินนอกสถานที่"]].map(([key,label]) =>
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
       </nav>}
@@ -300,6 +327,35 @@ export default function AttendancePanel({ management = false }: { management?: b
               ))}</tbody>
             </table>
           ) : <p className="text-sm text-slate-500">ยังไม่มีประวัติการเข้าสู่ระบบ</p>}
+        </section>
+      )}
+      {(!management || tab === "outside") && (
+        <section className="space-y-3 rounded-xl border bg-white p-5">
+          <h2 className="font-semibold">คำขอเช็กอินนอกสถานที่</h2>
+          {outside && !management && (
+            <form className="space-y-2" onSubmit={(e) => {
+              e.preventDefault();
+              if (!outsideBusy) void submitOutside({ action: "request_outside_checkin", lat: outside.lat, lng: outside.lng, reason: outsideReason }, "ส่งคำขอแล้ว รอผู้จัดการอนุมัติ");
+            }}>
+              <p>สาขาที่ใช้ตรวจ: {outside.branch} · ระยะห่าง {outside.distance} ม. · รัศมี {outside.radius} ม.</p>
+              <textarea aria-label="เหตุผลที่เช็กอินนอกสถานที่" required maxLength={500} value={outsideReason}
+                onChange={(e) => setOutsideReason(e.target.value)} className="block w-full rounded border p-2" placeholder="ระบุเหตุผล" />
+              <button disabled={outsideBusy || !outsideReason.trim()} className="rounded bg-[#122546] px-3 py-2 text-white disabled:opacity-50">ส่งคำขออนุมัติ</button>
+            </form>
+          )}
+          {(hrData.outsideRequests ?? []).map((item) => (
+            <article key={item.id} className="space-y-2 rounded-lg border p-3 text-sm">
+              <p><strong>{item.full_name}</strong> · {item.work_date} {formatTime(item.requested_at)} · {item.distance_meters} / {item.radius_meters} ม.</p>
+              <p>{item.reason} · {item.state === "pending" ? "รออนุมัติ" : item.state === "approved" ? "อนุมัติแล้ว" : "ไม่อนุมัติ"}</p>
+              {management && item.state === "pending" && <div className="flex gap-2">
+                <button disabled={outsideBusy} type="button" className="rounded border px-3 py-1"
+                  onClick={() => submitOutside({ action: "review_outside_checkin", id: item.id, decision: "approved" }, "อนุมัติและบันทึกเวลาแล้ว")}>อนุมัติ</button>
+                <button disabled={outsideBusy} type="button" className="rounded border px-3 py-1"
+                  onClick={() => submitOutside({ action: "review_outside_checkin", id: item.id, decision: "rejected" }, "ไม่อนุมัติคำขอแล้ว")}>ไม่อนุมัติ</button>
+              </div>}
+            </article>
+          ))}
+          {!outside && !(hrData.outsideRequests ?? []).length && <p className="text-sm text-slate-500">ยังไม่มีคำขอ</p>}
         </section>
       )}
       {management && tab === "history" && <section className="space-y-4 overflow-x-auto rounded-xl border bg-white p-5">
