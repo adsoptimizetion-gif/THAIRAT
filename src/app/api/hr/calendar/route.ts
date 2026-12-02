@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
     const [shiftSchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS available`;
     const shifts = shiftSchema.available ? await sql`
       SELECT s.id, s.branch_id, s.user_id, s.work_date::text AS work_date,
-        s.starts_at::text AS starts_at, s.ends_at::text AS ends_at, s.ends_next_day,
+        s.starts_at::text AS starts_at, s.ends_at::text AS ends_at, s.ends_next_day, s.is_day_off,
         s.break_minutes, s.late_grace_minutes, u.full_name, b.branch_name
       FROM hr_shift_assignments s
       JOIN users u ON u.id=s.user_id
@@ -86,11 +86,12 @@ export async function POST(req: NextRequest) {
     const all = isGlobalAdmin(user.role);
     const body = await req.json();
 
-    if (body.action === "assign_shift") {
+    if (["assign_shift", "fill_month", "day_off"].includes(body.action)) {
       const [table] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS available`;
       if (!table.available) return error("ยังไม่ได้ติดตั้งตารางกะรายวัน กรุณารัน sql/hr-shift-calendar.sql ใน Neon", 503);
       const branch = Number(body.branch), employee = Number(body.user_id), date = String(body.work_date || "");
-      const starts = String(body.starts_at || ""), ends = String(body.ends_at || "");
+      const off = body.action === "day_off", fill = body.action === "fill_month";
+      const starts = off ? "00:00" : String(body.starts_at || ""), ends = off ? "00:01" : String(body.ends_at || "");
       const endsNextDay = Boolean(body.ends_next_day);
       const breakMinutes = Number(body.break_minutes ?? 60), grace = Number(body.late_grace_minutes ?? 5);
       const minute = (time:string) => Number(time.slice(0,2))*60+Number(time.slice(3,5));
@@ -105,19 +106,47 @@ export async function POST(req: NextRequest) {
       if (!all&&branch!==user.branch_id) return error("จัดกะได้เฉพาะสาขาของคุณ",403);
       const [person] = await sql`SELECT id FROM users WHERE id=${employee} AND branch_id=${branch} AND is_active=TRUE`;
       if (!person) return error("ไม่พบพนักงานที่ใช้งานอยู่ในสาขานี้",404);
-      const [overlap] = await sql`
+      if (fill) {
+        if (!date.endsWith("-01") || endsNextDay || !["sunday","weekend"].includes(body.pattern) || breakMinutes >= duration) return error("ตรวจสอบเดือนและเวลาทำงานปกติ",400);
+        const [result] = await sql`
+          WITH days AS (
+            SELECT d::date AS day, (extract(isodow from d) >= ${body.pattern === "weekend" ? 6 : 7}
+              OR (${body.followHolidays === true} AND EXISTS (
+                SELECT 1 FROM holidays h WHERE h.holiday_date=d::date AND (h.branch_id IS NULL OR h.branch_id=${branch})
+              ))) AS off
+            FROM generate_series(${date}::date::timestamp, ${date}::date+interval '1 month -1 day', interval '1 day') d
+          ), pending AS (
+            SELECT * FROM days WHERE NOT EXISTS (
+              SELECT 1 FROM hr_shift_assignments s WHERE s.branch_id=${branch} AND s.user_id=${employee} AND s.work_date=days.day
+            )
+          ), conflicts AS (
+            SELECT 1 FROM pending p JOIN hr_shift_assignments x ON x.user_id=${employee}
+              AND x.work_date=p.day-1 AND NOT x.is_day_off AND x.ends_next_day
+              AND x.ends_at>${starts}::time WHERE NOT p.off
+          ), saved AS (
+            INSERT INTO hr_shift_assignments(branch_id,user_id,work_date,starts_at,ends_at,ends_next_day,break_minutes,late_grace_minutes,created_by,is_day_off)
+            SELECT ${branch},${employee},day,${starts}::time,${ends}::time,false,${breakMinutes},${grace},${user.id},off
+            FROM pending WHERE NOT EXISTS (SELECT 1 FROM conflicts)
+            ON CONFLICT (branch_id,user_id,work_date) DO NOTHING RETURNING id
+          )
+          SELECT EXISTS(SELECT 1 FROM conflicts) AS conflict, count(*)::int AS saved FROM saved
+        `;
+        if (result.conflict) return error("ตารางใหม่ซ้อนกับกะข้ามคืนที่มีอยู่",409);
+        return NextResponse.json({ok:true,saved:result.saved});
+      }
+      const [overlap] = off ? [] : await sql`
         SELECT id FROM hr_shift_assignments x
-        WHERE x.user_id=${employee} AND x.work_date BETWEEN ${date}::date-1 AND ${date}::date+1 AND x.work_date<>${date}::date
+        WHERE NOT x.is_day_off AND x.user_id=${employee} AND x.work_date BETWEEN ${date}::date-1 AND ${date}::date+1 AND x.work_date<>${date}::date
           AND (x.work_date+x.starts_at) AT TIME ZONE 'Asia/Bangkok' < ${endAt}::timestamptz
           AND (x.work_date+x.ends_at+CASE WHEN x.ends_next_day THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Bangkok' > ${startAt}::timestamptz
         LIMIT 1
       `;
       if (overlap) return error("กะนี้เวลาซ้อนกับกะที่จัดให้พนักงานแล้ว",409);
       const [saved] = await sql`
-        INSERT INTO hr_shift_assignments(branch_id,user_id,work_date,starts_at,ends_at,ends_next_day,break_minutes,late_grace_minutes,created_by)
-        VALUES(${branch},${employee},${date}::date,${starts}::time,${ends}::time,${endsNextDay},${breakMinutes},${grace},${user.id})
+        INSERT INTO hr_shift_assignments(branch_id,user_id,work_date,starts_at,ends_at,ends_next_day,break_minutes,late_grace_minutes,created_by,is_day_off)
+        VALUES(${branch},${employee},${date}::date,${starts}::time,${ends}::time,${endsNextDay},${breakMinutes},${grace},${user.id},${off})
         ON CONFLICT(branch_id,user_id,work_date) DO UPDATE SET starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at,
-          ends_next_day=EXCLUDED.ends_next_day,break_minutes=EXCLUDED.break_minutes,late_grace_minutes=EXCLUDED.late_grace_minutes,updated_at=NOW()
+          ends_next_day=EXCLUDED.ends_next_day,break_minutes=EXCLUDED.break_minutes,late_grace_minutes=EXCLUDED.late_grace_minutes,updated_at=NOW(),is_day_off=EXCLUDED.is_day_off
         RETURNING id
       `;
       return NextResponse.json({ok:true,id:saved.id});

@@ -19,9 +19,10 @@ async function scheduledAttendanceStatus(userId: number, branchId: number, date:
   const [dailySchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS ready`;
   if (dailySchema.ready) {
     const [dailyShift] = await sql`
-      SELECT starts_at::text, ends_next_day, late_grace_minutes
+      SELECT starts_at::text, ends_next_day, late_grace_minutes, is_day_off
       FROM hr_shift_assignments WHERE user_id=${userId} AND branch_id=${branchId} AND work_date=${date}::date
     `;
+    if (dailyShift?.is_day_off) return "present";
     if (dailyShift) {
       const deadline = Date.parse(date + "T" + dailyShift.starts_at.slice(0,5) + ":00+07:00")
         + (dailyShift.late_grace_minutes + 1) * 60_000;

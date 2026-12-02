@@ -5,7 +5,7 @@ import { getBangkokDate } from "@/lib/helpers";
 type Holiday = { id:number; date:string; title:string; branch_id:number | null; branch_name:string | null };
 type WorkSchedule = { id:number; branch_id:number; user_id:number|null; effective_from:string; starts_at:string; ends_at:string; weekdays:number[]; break_minutes:number; late_grace_minutes:number; full_name:string|null; branch_name:string|null };
 type Staff = { id:number; employee_code:string; full_name:string; branch_id:number };
-type Shift = { id:number; branch_id:number; user_id:number; work_date:string; starts_at:string; ends_at:string; ends_next_day:boolean; break_minutes:number; late_grace_minutes:number; full_name:string; branch_name:string };
+type Shift = { id:number; branch_id:number; user_id:number; work_date:string; starts_at:string; ends_at:string; ends_next_day:boolean; is_day_off:boolean; late_grace_minutes:number; break_minutes:number; late_grace_minutes:number; full_name:string; branch_name:string };
 type CalendarData = { totals: {date:string;branch_id:number|null;present:number;leave:number;late:number}[]; holidays:Holiday[]; branches:{id:number;branch_name:string}[]; attendance:{date:string;status:string;check_in_at:string | null;check_out_at:string | null}[]; schedules:WorkSchedule[]; shifts:Shift[]; staff:Staff[]; currentUserId:number; all:boolean };
 const field = "rounded-lg border border-slate-300 px-3 py-2 text-sm";
 const labels: Record<string,string> = {present:"มาทำงาน",late:"มาสาย",leave:"ลา",absent:"ขาดงาน",holiday:"วันหยุด"};
@@ -22,7 +22,8 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
   const [active,setActive] = useState(today);
   const [notice,setNotice] = useState("");
   const [busy,setBusy] = useState(false);
-  const [markedDates, setMarkedDates] = useState<string[]>([]);
+  const [editor, setEditor] = useState<{person:Staff; date:string|null} | null>(null);
+  const [followHolidays, setFollowHolidays] = useState(true);
   const [revision,refresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -32,40 +33,41 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
         if (controller.signal.aborted) return;
         if (!response.ok) throw new Error(result.error);
         setData(result);
-        setShiftDraft((previous) => ({...previous, branch:previous.branch || String(result.branches?.[0]?.id ?? ""), user_id:previous.user_id || String(result.staff?.[0]?.id ?? "")}));
       }).catch((err) => { if (!controller.signal.aborted) { setData(null); setNotice(err.message || "โหลดปฏิทินไม่สำเร็จ"); } });
     return () => controller.abort();
   },[month,management,revision,attendanceRevision]);
 
-  async function save(body: object | object[]) {
+  async function save(body: object) {
     if (busy) return;
     setBusy(true);
     try {
-      const entries = Array.isArray(body) ? body : [body];
-      let saved = 0;
-      for (const entry of entries) {
-        const response = await fetch("/api/hr/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
-        const result = await response.json();
-        if (!response.ok) {
-          setNotice(`บันทึกแล้ว ${saved}/${entries.length} รายการ · ${result.error}`);
-          return;
-        }
-        saved++;
-      }
-      if (Array.isArray(body)) setMarkedDates([]);
-      setNotice("บันทึกปฏิทินแล้ว");
+      const response = await fetch("/api/hr/calendar", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
+      const result = await response.json();
+      if (!response.ok) { setNotice(result.error); return; }
+      if ("action" in body && ["assign_shift","fill_month","day_off"].includes(String(body.action))) setEditor(null);
+      setNotice(result.saved === undefined ? "บันทึกปฏิทินแล้ว" : `เพิ่มตาราง ${result.saved} วัน โดยเก็บวันที่จัดไว้เดิม`);
       setDraft((previous) => ({...previous,id:0,title:""}));
     } catch { setNotice("เชื่อมต่อระบบไม่สำเร็จ"); }
     finally { refresh((x) => x+1); setBusy(false); }
   }
 
-  async function placeShift(date: string | string[]) {
-    if (!shiftDraft.branch || !shiftDraft.user_id) { setNotice("เลือกสาขาและพนักงานก่อนลากกะลงปฏิทิน"); return; }
-    if (shiftDraft.starts_at===shiftDraft.ends_at && !shiftDraft.fullDay) { setNotice("เวลาเข้าและออกตรงกัน กรุณาเลือกกะ 24 ชั่วโมง"); return; }
-    const endsNextDay = shiftDraft.fullDay || shiftDraft.ends_at < shiftDraft.starts_at;
-    await save((Array.isArray(date) ? [...date].sort() : [date]).map((workDate) => ({action:"assign_shift",branch:Number(shiftDraft.branch),user_id:Number(shiftDraft.user_id),work_date:workDate,
-      starts_at:shiftDraft.starts_at,ends_at:shiftDraft.ends_at,ends_next_day:endsNextDay,
-      break_minutes:Number(shiftDraft.break_minutes),late_grace_minutes:Number(shiftDraft.late_grace_minutes)})));
+  function openEditor(person: Staff, date: string | null) {
+    const existing = data?.shifts.find((item) => item.user_id === person.id && item.work_date === date);
+    const rules = data?.schedules.filter((item) => item.branch_id === person.branch_id && item.effective_from <= (date ?? month + "-01")) ?? [];
+    const source = (existing?.is_day_off ? undefined : existing) ?? rules.find((item) => item.user_id === person.id) ?? rules.find((item) => item.user_id === null);
+    const start = source?.starts_at.slice(0,5) ?? "08:30", end = source?.ends_at.slice(0,5) ?? "17:30";
+    setShiftDraft({branch:String(person.branch_id),user_id:String(person.id),starts_at:start,ends_at:end,
+      fullDay:!!existing?.ends_next_day && start === end,break_minutes:String(source?.break_minutes ?? 60),late_grace_minutes:String(source?.late_grace_minutes ?? 5)});
+    setPattern("sunday");
+    setFollowHolidays(true);
+    setNotice("");
+    setEditor({person,date});
+  }
+  function saveEditor(action: string) {
+    if (!editor) return;
+    void save({action,branch:Number(shiftDraft.branch),user_id:Number(shiftDraft.user_id),work_date:editor.date ?? month+"-01",
+      starts_at:shiftDraft.starts_at,ends_at:shiftDraft.ends_at,ends_next_day:action !== "day_off" && (shiftDraft.fullDay || shiftDraft.ends_at < shiftDraft.starts_at),
+      break_minutes:Number(shiftDraft.break_minutes),late_grace_minutes:Number(shiftDraft.late_grace_minutes),pattern,followHolidays});
   }
   const removeShift = async (item:Shift) => {
     if (window.confirm(`ลบกะของ ${item.full_name} วันที่ ${item.work_date} หรือไม่?`)) {
@@ -96,7 +98,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
   const scope = draft.branch || (!data?.all ? String(data?.branches[0]?.id ?? "") : "");
   const personalPlan = (day: string) => {
     const shift = data?.shifts.find((item) => item.user_id === data.currentUserId && item.work_date === day);
-    if (shift) return shift;
+    if (shift) return shift.is_day_off ? undefined : shift;
     if (holidays.some((holiday) => holiday.date === day)) return undefined;
     const rules = data?.schedules.filter((rule) => rule.effective_from <= day) ?? [];
     const rule = rules.find((item) => item.user_id === data?.currentUserId) ?? rules.find((item) => item.user_id === null);
@@ -114,7 +116,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
     <h2 className="text-lg font-semibold">ปฏิทินวันหยุดและการทำงาน</h2>
     <div className="flex flex-wrap gap-2">
       <input className={field} aria-label="เดือนปฏิทิน" type="month" value={month} onChange={(e) => {
-        if (e.target.value && e.target.value!==month) {setMarkedDates([]);setData(null);setNotice("");setMonth(e.target.value);setActive(e.target.value+"-01");}
+        if (e.target.value && e.target.value!==month) {setEditor(null);setData(null);setNotice("");setMonth(e.target.value);setActive(e.target.value+"-01");}
       }} />
       {management && data?.all && <select className={field} aria-label="กรองสาขา" value={branch} onChange={(e) => setBranch(e.target.value)}>
         <option value="">ทุกสาขา</option>{data.branches.map((b) => <option key={b.id} value={b.id}>{b.branch_name}</option>)}
@@ -127,7 +129,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
       {!management && <p className="text-sm font-semibold">ตามตารางเดือนนี้ {plans.length} วัน · {Math.floor(minutes / 60)} ชม. {minutes % 60} นาที</p>}
       {management && <section className="space-y-3">
         <h3 className="font-semibold">ตารางเวรทั้งเดือน</h3>
-        <p className="text-xs text-slate-600">เลือกพนักงานและเวลาด้านล่าง แล้วคลิกช่องวันที่ในแถวของพนักงานเพื่อเลือกวัน หรือลากการ์ดกะมาวาง</p>
+        <p className="text-xs text-slate-600">กดชื่อเพื่อตั้งทั้งเดือน หรือกดช่องวันที่เพื่อแก้เฉพาะวัน</p>
         <div className="max-h-[60vh] overflow-auto rounded-lg border">
           <table className="border-separate border-spacing-0 text-xs">
             <thead><tr>
@@ -141,7 +143,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
               })}
             </tr></thead>
             <tbody>{peopleForSchedule.map((person) => <tr key={person.id}>
-              <th scope="row" className="sticky left-0 z-10 border-b bg-white p-2 text-left">{person.full_name}</th>
+              <th scope="row" className="sticky left-0 z-10 border-b bg-white p-2 text-left"><button type="button" className="text-left underline" draggable onDragStart={(event) => event.dataTransfer.setData("text/plain", String(person.id))} onClick={() => openEditor(person,null)}>{person.full_name}<span className="block text-xs">ตั้งวันทำงานอัตโนมัติ</span></button></th>
               {Array.from({ length: count }, (_, index) => {
                 const date = month + "-" + String(index + 1).padStart(2, "0");
                 const shift = data.shifts.find((item) => item.work_date === date && item.user_id === person.id && item.branch_id === person.branch_id);
@@ -150,29 +152,19 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
                 const holiday = holidays.some((item) => item.date === date && (item.branch_id === null || item.branch_id === person.branch_id));
                 const day = new Date(date + "T00:00:00Z").getUTCDay() || 7;
                 const working = rule?.weekdays.includes(day) && !holiday;
-                const selected = shiftDraft.user_id === String(person.id) && markedDates.includes(date);
                 return <td key={date} className="border-b border-l p-1">
-                  <button type="button" aria-pressed={selected} className={`w-full rounded px-1 py-2 ${selected ? "bg-indigo-100 ring-1 ring-indigo-500" : shift ? "bg-sky-50" : "bg-white"}`}
-                    onDragOver={(event) => { if (shiftDraft.user_id === String(person.id)) event.preventDefault(); }}
+                  <button type="button" className="w-full rounded px-1 py-2 hover:bg-indigo-50"
+                    onDragOver={(event) => event.preventDefault()}
                     onDrop={(event) => {
-                      if (shiftDraft.user_id !== String(person.id) || event.dataTransfer.getData("text/plain") !== "repairops-shift") return;
                       event.preventDefault();
-                      void placeShift(date);
+                      const dragged = data.staff.find((item) => String(item.id) === event.dataTransfer.getData("text/plain"));
+                      if (dragged) openEditor(dragged,date);
                     }}
-                    onClick={() => {
-                      setActive(date);
-                      setDraft((previous) => ({ ...previous, id: 0, date, title: "" }));
-                      if (shiftDraft.user_id !== String(person.id)) {
-                        setShiftDraft((previous) => ({ ...previous, user_id: String(person.id), branch: String(person.branch_id) }));
-                        setMarkedDates([date]);
-                      } else {
-                        setMarkedDates((previous) => selected ? previous.filter((item) => item !== date) : [...previous, date]);
-                      }
-                    }}>
-                    {shift ? `${shift.starts_at.slice(0,5)}–${shift.ends_at.slice(0,5)}${shift.ends_next_day ? " +1" : ""}` :
+                    onClick={() => openEditor(person,date)}>
+                    {shift?.is_day_off ? "วันหยุด" : shift ? `${shift.starts_at.slice(0,5)}–${shift.ends_at.slice(0,5)}${shift.ends_next_day ? " +1" : ""}` :
                       working && rule ? `${rule.starts_at.slice(0,5)}–${rule.ends_at.slice(0,5)}` :
                       holiday ? "วันหยุดบริษัท" : rule ? "วันหยุดประจำ" : "รอกำหนดกะ"}
-                    {shift && holiday && <span className="block text-indigo-800">ทำงานวันหยุด</span>}
+                    {shift && !shift.is_day_off && holiday && <span className="block text-indigo-800">ทำงานวันหยุด</span>}
                   </button>
                 </td>;
               })}
@@ -191,8 +183,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
           const log = data.attendance.find((r) => r.date===date);
           const shifts = (data.shifts ?? []).filter((item) => item.work_date===date && (!branch || String(item.branch_id)===branch));
           return <button key={date} className={`min-h-24 rounded border px-1 py-1 text-left ${active===date ? "ring-2 ring-[#122546]" : ""} ${events.length ? "bg-indigo-50 text-indigo-900" : "bg-white"}`}
-            type="button" aria-pressed={active===date} onDragOver={(event) => {if(management) event.preventDefault();}}
-            onDrop={(event) => {event.preventDefault();if(management && event.dataTransfer.getData("text/plain")==="repairops-shift") void placeShift(date);}}
+            type="button" aria-pressed={active===date}
             onClick={() => {setActive(date);setDraft((p) => ({...p,id:0,date,title:""}));}}>
             <span className="font-semibold">{index+1}</span>
             {events.length > 0 && <span className="block truncate">วันหยุด {events.length>1 ? events.length : ""}</span>}
@@ -201,9 +192,8 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
             {log && <span className="block truncate">{labels[log.status] ?? log.status}</span>}
             {log?.check_in_at && <span className="block whitespace-nowrap tabular-nums">เข้า {show(log.check_in_at)}</span>}
             {log?.check_out_at && <span className="block whitespace-nowrap tabular-nums">ออก {show(log.check_out_at)}</span>}
-            {shifts.slice(0,2).map((item) => <span key={item.id} className="mt-1 block truncate rounded bg-sky-100 px-1 text-[9px] text-sky-950">{item.full_name} {item.starts_at.slice(0,5)}–{item.ends_at.slice(0,5)}{item.ends_next_day?" +1":""}</span>)}
+            {shifts.slice(0,2).map((item) => <span key={item.id} className="mt-1 block truncate rounded bg-sky-100 px-1 text-[9px] text-sky-950">{item.full_name} {item.is_day_off ? "วันหยุด" : item.starts_at.slice(0,5)+"–"+item.ends_at.slice(0,5)}{item.ends_next_day?" +1":""}</span>)}
             {shifts.length>2 && <span className="block text-[9px]">+{shifts.length-2} กะ</span>}
-            {management && <span className="mt-1 block text-[9px] text-indigo-700">ปล่อยกะที่นี่</span>}
           </button>;
         })}
       </div>
@@ -227,7 +217,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
             <span><b>{item.full_name}</b> · {item.branch_name} · {item.starts_at.slice(0,5)}–{item.ends_at.slice(0,5)}{item.ends_next_day?" (ข้ามวัน)":""}{item.starts_at===item.ends_at&&item.ends_next_day?" (24 ชม.)":""}</span>
             {management && <button type="button" disabled={busy} className="text-rose-700 underline" onClick={() => void removeShift(item)}>ลบกะ</button>}
           </div>)}
-          {!activeShifts.length && <p className="text-xs text-slate-500">ยังไม่มีกะที่จัดไว้วันนี้ · ลากกะจากกล่องด้านล่างมาวางบนวันที่ต้องการ</p>}
+          {!activeShifts.length && <p className="text-xs text-slate-500">ยังไม่มีกะที่จัดไว้วันนี้ </p>}
         </div>
         {management && <div className="space-y-1 border-t border-slate-200 pt-2">
           <strong>ตารางประจำสัปดาห์วันที่ {active}</strong>
@@ -242,7 +232,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
           const mine = (data.schedules ?? []).filter((row) => row.effective_from <= active && (row.user_id === data.currentUserId || row.user_id === null))
             .sort((a,b) => Number(b.user_id !== null) - Number(a.user_id !== null) || b.effective_from.localeCompare(a.effective_from))[0];
           const works = Boolean(mine?.weekdays?.includes(weekday));
-          return <p>ตารางงาน: {daily ? `กะ ${daily.starts_at.slice(0,5)}–${daily.ends_at.slice(0,5)}${daily.ends_next_day?" (ข้ามวัน)":""}` : mine ? (works ? `เข้างาน ${mine.starts_at.slice(0,5)}–${mine.ends_at.slice(0,5)}` : "วันหยุดประจำสัปดาห์") : "ยังไม่มีตารางงาน"}</p>;
+          return <p>ตารางงาน: {daily?.is_day_off ? "วันหยุด" : daily ? `กะ ${daily.starts_at.slice(0,5)}–${daily.ends_at.slice(0,5)}${daily.ends_next_day?" (ข้ามวัน)":""}` : mine ? (works ? `เข้างาน ${mine.starts_at.slice(0,5)}–${mine.ends_at.slice(0,5)}` : "วันหยุดประจำสัปดาห์") : "ยังไม่มีตารางงาน"}</p>;
         })()}
       </div>
       {management && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
@@ -255,42 +245,34 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
         <label>ชื่อวันหยุด <input className={field} required maxLength={150} value={draft.title} onChange={(e) => setDraft({...draft,title:e.target.value})}/></label>
         <button className="rounded-lg bg-[#122546] px-4 py-2 text-sm text-white disabled:opacity-50" disabled={busy || (!data.all && !scope)}>{draft.id ? "บันทึกการแก้ไข" : "ประกาศวันหยุด"}</button>
       </form>}
-      {management && <section className="space-y-3 rounded-lg border border-sky-200 bg-sky-50 p-3">
-        <label className="block text-sm">รูปแบบตาราง <select className={field} value={pattern} onChange={(event) => setPattern(event.target.value)}>
-          <option value="shift">จัดกะเอง</option><option value="sunday">หยุดวันอาทิตย์</option><option value="weekend">หยุดเสาร์–อาทิตย์</option>
-        </select></label>
-        <div><h3 className="font-semibold">จัดตารางรายคน</h3><p className="text-xs text-slate-600">เลือกพนักงานและเวลา แล้วลากการ์ดกะไปวางบนวันที่ต้องการ · รองรับกะข้ามเที่ยงคืนและกะ 24 ชั่วโมง · วันหยุดที่ประกาศจะแสดงบนวันนั้นด้วย</p></div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-xs">สาขา<select className={field+" mt-1 w-full"} value={shiftDraft.branch} onChange={(e) => {
-            const nextBranch=e.target.value, first=data.staff.find((person) => String(person.branch_id)===nextBranch);
-            setMarkedDates([]);
-            setShiftDraft({...shiftDraft,branch:nextBranch,user_id:first?String(first.id):""});
-          }}>{data.branches.map((item)=><option key={item.id} value={item.id}>{item.branch_name}</option>)}</select></label>
-          <label className="text-xs">พนักงาน<select className={field+" mt-1 w-full"} value={shiftDraft.user_id} onChange={(e)=>{setMarkedDates([]);setShiftDraft({...shiftDraft,user_id:e.target.value});}}>
-            {data.staff.filter((person)=>String(person.branch_id)===shiftDraft.branch).map((person)=><option key={person.id} value={person.id}>{person.employee_code} · {person.full_name}</option>)}
-          </select></label>
-          <label className="text-xs">เวลาเข้า<input type="time" className={field+" mt-1 w-full"} value={shiftDraft.starts_at} onChange={(e)=>setShiftDraft({...shiftDraft,starts_at:e.target.value,fullDay:e.target.value===shiftDraft.ends_at?shiftDraft.fullDay:false})}/></label>
-          <label className="text-xs">เวลาออก<input type="time" className={field+" mt-1 w-full"} value={shiftDraft.ends_at} onChange={(e)=>setShiftDraft({...shiftDraft,ends_at:e.target.value,fullDay:e.target.value===shiftDraft.starts_at?shiftDraft.fullDay:false})}/></label>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <label className="flex items-center gap-2"><input type="checkbox" disabled={shiftDraft.starts_at!==shiftDraft.ends_at} checked={shiftDraft.fullDay} onChange={(e)=>setShiftDraft({...shiftDraft,fullDay:e.target.checked})}/>กะ 24 ชั่วโมง (เมื่อเวลาเข้าและออกตรงกัน)</label>
-          <label>พัก (นาที) <input type="number" min={0} max={720} className={field+" ml-1 w-20"} value={shiftDraft.break_minutes} onChange={(e)=>setShiftDraft({...shiftDraft,break_minutes:e.target.value})}/></label>
-          <label>ผ่อนผันสาย (นาที) <input type="number" min={0} max={120} className={field+" ml-1 w-20"} value={shiftDraft.late_grace_minutes} onChange={(e)=>setShiftDraft({...shiftDraft,late_grace_minutes:e.target.value})}/></label>
-          <div draggable={pattern === "shift" && Boolean(shiftDraft.user_id)} onDragStart={(event)=>{event.dataTransfer.setData("text/plain","repairops-shift");event.dataTransfer.effectAllowed="copy";}}
-            className="cursor-grab rounded-lg border border-sky-300 bg-white px-3 py-2 font-semibold text-sky-950 active:cursor-grabbing">
-            ⠿ ลากกะ: {data.staff.find((person)=>String(person.id)===shiftDraft.user_id)?.full_name||"เลือกพนักงาน"} · {shiftDraft.starts_at}–{shiftDraft.ends_at}
-            {shiftDraft.fullDay?" · 24 ชม.":shiftDraft.ends_at<shiftDraft.starts_at?" · ข้ามวัน":""}
+      {management && editor && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
+        <form role="dialog" aria-modal="true" aria-label="จัดตารางพนักงาน" className="w-full max-w-lg space-y-4 rounded-xl bg-white p-5" onSubmit={(event) => {
+          event.preventDefault();
+          saveEditor(editor.date ? "assign_shift" : "fill_month");
+        }}>
+          <h3 className="font-semibold">{editor.person.full_name} · {editor.date ?? month}</h3>
+          {!editor.date && <div className="space-y-2">
+            <label className="block">รูปแบบ <select className={field} value={pattern} onChange={(event) => setPattern(event.target.value)}>
+              <option value="sunday">หยุดวันอาทิตย์</option><option value="weekend">หยุดเสาร์–อาทิตย์</option>
+            </select></label>
+            <label className="flex gap-2"><input type="checkbox" checked={followHolidays} onChange={(event) => setFollowHolidays(event.target.checked)} />หยุดตามวันหยุดบริษัทในปฏิทิน</label>
+            <p className="text-xs text-slate-600">เติมเฉพาะวันที่ยังไม่ได้จัดกะหรือกำหนดวันหยุด</p>
+          </div>}
+          <div className="grid grid-cols-2 gap-2">
+            <label>เวลาเข้า<input required type="time" className={field+" block w-full"} value={shiftDraft.starts_at} onChange={(event) => setShiftDraft({...shiftDraft,starts_at:event.target.value,fullDay:false})}/></label>
+            <label>เวลาออก<input required type="time" className={field+" block w-full"} value={shiftDraft.ends_at} onChange={(event) => setShiftDraft({...shiftDraft,ends_at:event.target.value,fullDay:false})}/></label>
+            <label>พัก (นาที)<input required type="number" min={0} max={720} className={field+" block w-full"} value={shiftDraft.break_minutes} onChange={(event) => setShiftDraft({...shiftDraft,break_minutes:event.target.value})}/></label>
+            <label>ผ่อนผันสาย (นาที)<input required type="number" min={0} max={120} className={field+" block w-full"} value={shiftDraft.late_grace_minutes} onChange={(event) => setShiftDraft({...shiftDraft,late_grace_minutes:event.target.value})}/></label>
           </div>
-          <button type="button" disabled={busy||!shiftDraft.user_id} onClick={() => {
-              if (pattern === "shift") { void placeShift(markedDates.length ? markedDates : active); return; }
-              void save({action:"save_schedule",branch:Number(shiftDraft.branch),user_id:Number(shiftDraft.user_id),effective_from:month+"-01",
-                starts_at:shiftDraft.starts_at,ends_at:shiftDraft.ends_at,weekdays:pattern==="sunday"?[1,2,3,4,5,6]:[1,2,3,4,5],
-                break_minutes:Number(shiftDraft.break_minutes),late_grace_minutes:Number(shiftDraft.late_grace_minutes)});
-            }}
-            className="rounded-lg bg-[#122546] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{pattern === "shift" ? `จัดกะ ${markedDates.length ? `${markedDates.length} วันที่เลือก` : active}` : `ใช้เวลาปกติตั้งแต่เดือน ${month}`}</button>
-        </div>
-      </section>}
-
+          {editor.date && shiftDraft.starts_at === shiftDraft.ends_at && <label className="flex gap-2"><input type="checkbox" checked={shiftDraft.fullDay} onChange={(event) => setShiftDraft({...shiftDraft,fullDay:event.target.checked})}/>กะ 24 ชั่วโมง</label>}
+          {notice && <p role="status" className="text-sm">{notice}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy} className="rounded-lg bg-[#122546] px-4 py-2 text-white">{editor.date ? "บันทึกเวลา" : "เติมตารางทั้งเดือน"}</button>
+            {editor.date && <button type="button" disabled={busy} className={field} onClick={() => saveEditor("day_off")}>กำหนดเป็นวันหยุด</button>}
+            <button type="button" disabled={busy} className={field} onClick={() => setEditor(null)}>ยกเลิก</button>
+          </div>
+        </form>
+      </div>}
     </>}
   </section>;
 }

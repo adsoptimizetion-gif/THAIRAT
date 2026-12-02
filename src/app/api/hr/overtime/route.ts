@@ -90,9 +90,9 @@ export async function POST(req: NextRequest) {
       const end = new Date(Date.parse(at(date, ends)) + (ends < starts ? 86400000 : 0)).toISOString();
       const [dailySchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS ready`;
       if (dailySchema.ready) {
-        const [daily] = await sql`SELECT starts_at::text,ends_at::text,ends_next_day FROM hr_shift_assignments
+        const [daily] = await sql`SELECT starts_at::text,ends_at::text,ends_next_day,is_day_off FROM hr_shift_assignments
           WHERE user_id=${user.id} AND branch_id=${user.branch_id} AND work_date=${date}::date`;
-        if (daily) {
+        if (daily && !daily.is_day_off) {
           const shiftStart = at(date,daily.starts_at.slice(0,5));
           const shiftEnd = new Date(Date.parse(shiftStart) + (daily.ends_next_day ? 86400000 : 0)
             + (Date.parse(at(date,daily.ends_at.slice(0,5)))-Date.parse(shiftStart))).toISOString();
