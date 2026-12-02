@@ -320,7 +320,7 @@ export async function POST(req: NextRequest) {
             ${erpJobId}, ${branchId}, ${batch.id}, ${licensePlate},
             ${brand}, ${model}, ${color}, ${vinNo}, ${saName},
             ${checkInDate}::date, ${targetDate}::date, ${actualDate}::date, ${deliveredDate}::date,
-            'ส่งจ๊อบ', ${jobStatus}, ${remarks}
+            '01.เคาะ', ${jobStatus}, ${remarks}
           )
           RETURNING id
         `;
@@ -341,7 +341,7 @@ export async function POST(req: NextRequest) {
             INSERT INTO job_station_parts (
               repair_job_id, station_code, part_category, part_name, qty, part_status
             )
-            VALUES (${inserted.id}, 'ส่งจ๊อบ', 'main', ${pName}, 1, 'pending')
+            VALUES (${inserted.id}, '01.เคาะ', 'main', ${pName}, 1, 'pending')
           `;
         }
         for (const pName of subList) {
@@ -349,7 +349,7 @@ export async function POST(req: NextRequest) {
             INSERT INTO job_station_parts (
               repair_job_id, station_code, part_category, part_name, qty, part_status
             )
-            VALUES (${inserted.id}, 'ส่งจ๊อบ', 'sub', ${pName}, 1, 'pending')
+            VALUES (${inserted.id}, '01.เคาะ', 'sub', ${pName}, 1, 'pending')
           `;
         }
       }

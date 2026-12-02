@@ -88,6 +88,33 @@ export async function POST(req: NextRequest) {
       if (!validDate(date) || !clock.test(starts) || !clock.test(ends) || starts === ends || !reason || reason.length > 500) return reply("กรุณาตรวจวัน เวลา และเหตุผล");
       const start = at(date, starts);
       const end = new Date(Date.parse(at(date, ends)) + (ends < starts ? 86400000 : 0)).toISOString();
+      const [dailySchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS ready`;
+      if (dailySchema.ready) {
+        const [daily] = await sql`SELECT starts_at::text,ends_at::text,ends_next_day FROM hr_shift_assignments
+          WHERE user_id=${user.id} AND branch_id=${user.branch_id} AND work_date=${date}::date`;
+        if (daily) {
+          const shiftStart = at(date,daily.starts_at.slice(0,5));
+          const shiftEnd = new Date(Date.parse(shiftStart) + (daily.ends_next_day ? 86400000 : 0)
+            + (Date.parse(at(date,daily.ends_at.slice(0,5)))-Date.parse(shiftStart))).toISOString();
+          const [, [dailyResult]] = await sql.transaction([
+            sql`SELECT id FROM users WHERE id=${user.id} FOR UPDATE`,
+            sql`WITH overlaps AS (
+              SELECT 1 FROM hr_overtime WHERE user_id=${user.id} AND state IN ('pending','approved')
+                AND requested_start<${end}::timestamptz AND requested_end>${start}::timestamptz
+            ), saved AS (
+              INSERT INTO hr_overtime(user_id,branch_id,work_date,requested_start,requested_end,reason,shift_start,shift_end)
+              SELECT ${user.id},${user.branch_id},${date}::date,${start}::timestamptz,${end}::timestamptz,${reason},
+                ${shiftStart}::timestamptz,${shiftEnd}::timestamptz
+              WHERE (${end}::timestamptz<=${shiftStart}::timestamptz OR ${start}::timestamptz>=${shiftEnd}::timestamptz)
+                AND NOT EXISTS (SELECT 1 FROM overlaps)
+              RETURNING id
+            ) SELECT (SELECT id FROM saved) AS id, EXISTS(SELECT 1 FROM overlaps) AS overlaps`,
+          ]);
+          if (dailyResult.id) return NextResponse.json({ok:true});
+          if (dailyResult.overlaps) return reply("ช่วงเวลาซ้อนกับคำขอ OT ที่รออนุมัติหรืออนุมัติแล้ว",409);
+          return reply("เวลาที่ขอซ้อนกับกะที่จัดไว้ในปฏิทิน",409);
+        }
+      }
       const [, [row]] = await sql.transaction([
         sql`SELECT id FROM users WHERE id=${user.id} FOR UPDATE`,
         sql`WITH schedule AS (

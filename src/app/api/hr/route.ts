@@ -16,6 +16,18 @@ function calcDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: numb
 }
 
 async function scheduledAttendanceStatus(userId: number, branchId: number, date: string, instant: Date) {
+  const [dailySchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS ready`;
+  if (dailySchema.ready) {
+    const [dailyShift] = await sql`
+      SELECT starts_at::text, ends_next_day, late_grace_minutes
+      FROM hr_shift_assignments WHERE user_id=${userId} AND branch_id=${branchId} AND work_date=${date}::date
+    `;
+    if (dailyShift) {
+      const deadline = Date.parse(date + "T" + dailyShift.starts_at.slice(0,5) + ":00+07:00")
+        + (dailyShift.late_grace_minutes + 1) * 60_000;
+      return instant.getTime() >= deadline ? "late" : "present";
+    }
+  }
   const [schema] = await sql`SELECT to_regclass('public.hr_work_schedules') IS NOT NULL AS ready`;
   if (schema.ready) {
     const [shift] = await sql`

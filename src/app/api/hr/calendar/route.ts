@@ -38,7 +38,40 @@ export async function GET(req: NextRequest) {
         AND a.status IN ('present','leave','late')
       GROUP BY a.work_date,a.branch_id
     ` : [];
-    return NextResponse.json({ holidays, branches, attendance, all, totals });
+    const [scheduleSchema] = await sql`SELECT to_regclass('public.hr_work_schedules') IS NOT NULL AS available`;
+    const schedules = scheduleSchema.available ? await sql`
+      SELECT ws.id, ws.branch_id, ws.user_id, ws.effective_from::text AS effective_from,
+        ws.starts_at::text AS starts_at, ws.ends_at::text AS ends_at, ws.weekdays,
+        ws.break_minutes, ws.late_grace_minutes, u.full_name, b.branch_name
+      FROM hr_work_schedules ws
+      LEFT JOIN users u ON u.id=ws.user_id
+      LEFT JOIN branches b ON b.id=ws.branch_id
+      WHERE ws.effective_from < ${start}::date + INTERVAL '1 month'
+        AND (${all} OR ws.branch_id=${user.branch_id})
+        AND (${management} OR (ws.branch_id=${user.branch_id} AND (ws.user_id=${user.id} OR ws.user_id IS NULL)))
+      ORDER BY ws.effective_from DESC, ws.branch_id, ws.user_id NULLS FIRST
+      LIMIT 1000
+    ` : [];
+    const [shiftSchema] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS available`;
+    const shifts = shiftSchema.available ? await sql`
+      SELECT s.id, s.branch_id, s.user_id, s.work_date::text AS work_date,
+        s.starts_at::text AS starts_at, s.ends_at::text AS ends_at, s.ends_next_day,
+        s.break_minutes, s.late_grace_minutes, u.full_name, b.branch_name
+      FROM hr_shift_assignments s
+      JOIN users u ON u.id=s.user_id
+      JOIN branches b ON b.id=s.branch_id
+      WHERE s.work_date>=${start}::date AND s.work_date<${start}::date+INTERVAL '1 month'
+        AND (${all} OR s.branch_id=${user.branch_id})
+        AND (${management} OR s.user_id=${user.id})
+      ORDER BY s.work_date,s.starts_at,u.full_name
+    ` : [];
+    const staff = management ? await sql`
+      SELECT id, employee_code, full_name, branch_id
+      FROM users
+      WHERE is_active=TRUE AND branch_id=ANY(${branches.map((b) => Number(b.id))}::int[])
+      ORDER BY full_name
+    ` : [];
+    return NextResponse.json({ holidays, branches, attendance, all, totals, schedules, shifts, staff, currentUserId: user.id });
   } catch (cause) {
     console.error("Read HR calendar:", cause);
     return error("โหลดปฏิทินไม่สำเร็จ", 500);
@@ -49,9 +82,84 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getSessionUser();
     if (!user) return error("กรุณาเข้าสู่ระบบ", 401);
-    if (!isManagerOrHR(user.role)) return error("ไม่มีสิทธิ์จัดการประกาศ", 403);
+    if (!isManagerOrHR(user.role)) return error("ไม่มีสิทธิ์จัดการปฏิทิน HR", 403);
     const all = isGlobalAdmin(user.role);
     const body = await req.json();
+
+    if (body.action === "assign_shift") {
+      const [table] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS available`;
+      if (!table.available) return error("ยังไม่ได้ติดตั้งตารางกะรายวัน กรุณารัน sql/hr-shift-calendar.sql ใน Neon", 503);
+      const branch = Number(body.branch), employee = Number(body.user_id), date = String(body.work_date || "");
+      const starts = String(body.starts_at || ""), ends = String(body.ends_at || "");
+      const endsNextDay = Boolean(body.ends_next_day);
+      const breakMinutes = Number(body.break_minutes ?? 60), grace = Number(body.late_grace_minutes ?? 5);
+      const minute = (time:string) => Number(time.slice(0,2))*60+Number(time.slice(3,5));
+      const duration = minute(ends)-minute(starts)+(endsNextDay?1440:0);
+      if (!Number.isSafeInteger(branch)||branch<1||!Number.isSafeInteger(employee)||employee<1||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(starts)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(ends)||
+        duration<1||duration>1440||!Number.isInteger(breakMinutes)||breakMinutes<0||breakMinutes>720||
+        !Number.isInteger(grace)||grace<0||grace>120) return error("ตรวจสอบวันที่ เวลาเริ่ม–เลิกกะ และเวลาพักอีกครั้ง",400);
+      const startAt = new Date(`${date}T${starts}:00+07:00`).toISOString();
+      const endAt = new Date(Date.parse(startAt)+duration*60_000).toISOString();
+      if (!all&&branch!==user.branch_id) return error("จัดกะได้เฉพาะสาขาของคุณ",403);
+      const [person] = await sql`SELECT id FROM users WHERE id=${employee} AND branch_id=${branch} AND is_active=TRUE`;
+      if (!person) return error("ไม่พบพนักงานที่ใช้งานอยู่ในสาขานี้",404);
+      const [overlap] = await sql`
+        SELECT id FROM hr_shift_assignments x
+        WHERE x.user_id=${employee} AND x.work_date BETWEEN ${date}::date-1 AND ${date}::date+1 AND x.work_date<>${date}::date
+          AND (x.work_date+x.starts_at) AT TIME ZONE 'Asia/Bangkok' < ${endAt}::timestamptz
+          AND (x.work_date+x.ends_at+CASE WHEN x.ends_next_day THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Bangkok' > ${startAt}::timestamptz
+        LIMIT 1
+      `;
+      if (overlap) return error("กะนี้เวลาซ้อนกับกะที่จัดให้พนักงานแล้ว",409);
+      const [saved] = await sql`
+        INSERT INTO hr_shift_assignments(branch_id,user_id,work_date,starts_at,ends_at,ends_next_day,break_minutes,late_grace_minutes,created_by)
+        VALUES(${branch},${employee},${date}::date,${starts}::time,${ends}::time,${endsNextDay},${breakMinutes},${grace},${user.id})
+        ON CONFLICT(branch_id,user_id,work_date) DO UPDATE SET starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at,
+          ends_next_day=EXCLUDED.ends_next_day,break_minutes=EXCLUDED.break_minutes,late_grace_minutes=EXCLUDED.late_grace_minutes,updated_at=NOW()
+        RETURNING id
+      `;
+      return NextResponse.json({ok:true,id:saved.id});
+    }
+    if (body.action === "remove_shift") {
+      if (!Number.isSafeInteger(Number(body.id)) || Number(body.id)<1 || !Number.isSafeInteger(Number(body.branch)) || Number(body.branch)<1) return error("รหัสกะไม่ถูกต้อง",400);
+      if (!all && Number(body.branch)!==user.branch_id) return error("จัดการได้เฉพาะสาขาของคุณ",403);
+      const [table] = await sql`SELECT to_regclass('public.hr_shift_assignments') IS NOT NULL AS available`;
+      if (!table.available) return error("ยังไม่ได้ติดตั้งตารางกะรายวัน กรุณารัน sql/hr-shift-calendar.sql ใน Neon",503);
+      const [removed] = await sql`DELETE FROM hr_shift_assignments WHERE id=${Number(body.id)} AND branch_id=${Number(body.branch)} RETURNING id`;
+      return removed ? NextResponse.json({ok:true}) : error("ไม่พบกะที่ลบได้",404);
+    }
+
+    if (body.action === "save_schedule") {
+      const branch = Number(body.branch);
+      const employee = Number(body.user_id);
+      const date = String(body.effective_from || "");
+      const starts = String(body.starts_at || "");
+      const ends = String(body.ends_at || "");
+      const weekdays = Array.isArray(body.weekdays) ? [...new Set(body.weekdays.map(Number))] : [];
+      const breakMinutes = Number(body.break_minutes ?? 60);
+      const grace = Number(body.late_grace_minutes ?? 5);
+      if (!Number.isSafeInteger(branch) || branch <= 0 || !Number.isSafeInteger(employee) || employee <= 0 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(starts) ||
+        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(ends) || starts === ends ||
+        !weekdays.length || weekdays.some((day) => !Number.isInteger(day) || day < 1 || day > 7) ||
+        !Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > 720 ||
+        !Number.isInteger(grace) || grace < 0 || grace > 120) return error("กรุณาตรวจสอบพนักงาน วันทำงาน และเวลาเข้างาน/เลิกงาน", 400);
+      if (!all && branch !== user.branch_id) return error("จัดตารางได้เฉพาะสาขาของคุณ", 403);
+      const [employeeRow] = await sql`SELECT id FROM users WHERE id=${employee} AND branch_id=${branch} AND is_active=TRUE`;
+      if (!employeeRow) return error("ไม่พบพนักงานที่ใช้งานอยู่ในสาขานี้", 404);
+      const [saved] = await sql`
+        INSERT INTO hr_work_schedules (branch_id,user_id,effective_from,starts_at,ends_at,weekdays,break_minutes,late_grace_minutes)
+        VALUES (${branch},${employee},${date}::date,${starts}::time,${ends}::time,${weekdays}::int[],${breakMinutes},${grace})
+        ON CONFLICT (branch_id,user_id,effective_from) DO UPDATE SET starts_at=EXCLUDED.starts_at,
+          ends_at=EXCLUDED.ends_at,weekdays=EXCLUDED.weekdays,break_minutes=EXCLUDED.break_minutes,
+          late_grace_minutes=EXCLUDED.late_grace_minutes
+        RETURNING id
+      `;
+      return NextResponse.json({ ok: true, id: saved.id });
+    }
+
     const id = Number(body.id || 0);
     if (!Number.isSafeInteger(id) || id < 0) return error("เลขประกาศไม่ถูกต้อง", 400);
     if (body.action === "remove") {

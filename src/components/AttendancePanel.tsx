@@ -85,18 +85,22 @@ export default function AttendancePanel({ management = false }: { management?: b
   const [outsideReason, setOutsideReason] = useState("");
   const [outsideBusy, setOutsideBusy] = useState(false);
   const [tab, setTab] = useState("history");
-  const [pendingOt, setPendingOt] = useState(0);
+  const [approvalCounts, setApprovalCounts] = useState({ leave: 0, outside: 0, overtime: 0 });
   useEffect(() => {
     if (!management) return;
     const controller = new AbortController();
     async function refresh() {
       try {
-        const response = await fetch("/api/hr/overtime?view=pending-count", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/hr/approval-counts", { cache: "no-store", signal: controller.signal });
         if (response.ok) {
-          const { count } = await response.json();
-          if (!controller.signal.aborted) setPendingOt(Number(count) || 0);
+          const counts = await response.json();
+          if (!controller.signal.aborted) setApprovalCounts({
+            leave: Number(counts.leave) || 0,
+            outside: Number(counts.outside) || 0,
+            overtime: Number(counts.overtime) || 0,
+          });
         }
-      } catch { /* Keep the last confirmed count until the next refresh. */ }
+      } catch { /* Keep the last confirmed counts until the next refresh. */ }
     }
     void refresh();
     const timer = window.setInterval(refresh, 30000);
@@ -106,7 +110,7 @@ export default function AttendancePanel({ management = false }: { management?: b
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [management, tab]);
+  }, [management]);
   const [branch, setBranch] = useState("");
   const [employee, setEmployee] = useState("");
   const [month, setMonth] = useState(() => getBangkokDate().slice(0, 7));
@@ -350,10 +354,17 @@ export default function AttendancePanel({ management = false }: { management?: b
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
       </nav>}
-      {management && pendingOt > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-        <strong>มีคำขอ OT รออนุมัติ {pendingOt} รายการ</strong>
-        <button type="button" className="underline" onClick={() => setTab("overtime")}>เปิดคำขอ OT</button>
-      </div>}
+      {management && <section aria-label="สรุปคำขออนุมัติ" className="grid gap-3 md:grid-cols-3">
+        {[
+          {key:"leave",label:"คำขอลา",count:approvalCounts.leave},
+          {key:"outside",label:"เช็กอินนอกสถานที่",count:approvalCounts.outside},
+          {key:"overtime",label:"คำขอ OT",count:approvalCounts.overtime},
+        ].map((item) => <button key={item.key} type="button" onClick={() => setTab(item.key)}
+          className={`flex items-center justify-between rounded-xl border p-4 text-left shadow-sm transition hover:shadow ${item.count ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-slate-700"}`}>
+          <span><strong className="block">{item.label}</strong><span className="text-xs">{item.count ? "รอการอนุมัติ" : "ไม่มีรายการรออนุมัติ"}</span></span>
+          <span className={`grid h-9 min-w-9 place-items-center rounded-full px-2 text-sm font-bold ${item.count ? "bg-amber-500 text-white" : "bg-slate-100"}`}>{item.count}</span>
+        </button>)}
+      </section>}
       {management && hrData.loginLogs.some((log) => log.account_count > 1) && (
         <section role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
           <strong>พบหลายบัญชีใช้ Device ID เดียวกัน</strong>

@@ -45,7 +45,6 @@ interface VehicleJob {
   target_finish_date: string | null;
   actual_finish_date: string | null;
   delivered_date: string | null;
-  current_station: string;
   job_status: string;
   remarks: string | null;
   is_managed: boolean;
@@ -235,7 +234,7 @@ export default function OperationsView({
   function handleAddPartRow() {
     if (!editingJob || !newPartName.trim()) return;
     const added: JobPartItem = {
-      station_code: workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ",
+      station_code: workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0],
       part_category: newPartCat,
       part_name: newPartName.trim(),
       qty: 1,
@@ -264,7 +263,7 @@ export default function OperationsView({
         body: JSON.stringify({
           action: "manage_job",
           id: editingJob.id,
-          current_station: editingJob.current_station,
+          check_in_date: editingJob.check_in_date,
           job_status: editingJob.job_status,
           target_finish_date: editingJob.target_finish_date,
           is_delivered: editingJob.is_delivered,
@@ -944,12 +943,26 @@ export default function OperationsView({
                     />
                     ยืนยัน &ldquo;ส่งมอบรถให้ลูกค้าแล้ว&rdquo;
                   </label>
-                  {editingJob.is_delivered && <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                    วันที่ส่งมอบ
-                    <input type="date" required max={today} value={editingJob.delivered_date ?? ""}
-                      onChange={(event) => setEditingJob({ ...editingJob, delivered_date: event.target.value || null })}
-                      className="rounded-lg border border-slate-300 px-3 py-2" />
-                  </label>}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                      วันที่รถเข้า
+                      <input type="date" required value={editingJob.check_in_date ?? ""}
+                        onChange={(event) => setEditingJob({ ...editingJob, check_in_date: event.target.value || null })}
+                        className="rounded-lg border border-slate-300 px-3 py-2" />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                      วันที่ส่งมอบ
+                      <input type="date" required={editingJob.is_delivered} max={today} value={editingJob.delivered_date ?? ""}
+                        onChange={(event) => setEditingJob({ ...editingJob, delivered_date: event.target.value || null })}
+                        className="rounded-lg border border-slate-300 px-3 py-2" />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                      เป้าหมายเสร็จ
+                      <input type="date" value={editingJob.target_finish_date ?? ""}
+                        onChange={(event) => setEditingJob({ ...editingJob, target_finish_date: event.target.value || null })}
+                        className="rounded-lg border border-slate-300 px-3 py-2" />
+                    </label>
+                  </div>
                 </div>
 
               </div>
@@ -957,8 +970,8 @@ export default function OperationsView({
               {/* 2. ตารางชิ้นงานและผูกช่างผู้รับผิดชอบ */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-3">
                 <div role="group" aria-label="เลือกสถานีชิ้นงาน" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-                  {[...new Set([...STATIONS_12, "ส่งจ๊อบ", ...editingJob.parts.map((part) => part.station_code)])].map((station, index) => {
-                    const active = station === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ");
+                  {STATIONS_12.map((station, index) => {
+                    const active = station === (workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]);
                     const items = editingJob.parts.filter((part) => part.station_code === station);
                     const unassigned = items.filter((part) => !part.assigned_user_id).length;
                     const color = [
@@ -981,33 +994,33 @@ export default function OperationsView({
                 <p className="text-xs text-slate-600">หากไม่มีงานในสถานีนี้ ให้ข้ามได้ · ชิ้นงานใหม่ตั้งเป็น “เสร็จสิ้น” กรุณาเลือกช่างก่อนบันทึก</p>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-800">
-                    ชิ้นงานสถานี {workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ"}
+                    ชิ้นงานสถานี {workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]}
                   </h4>
                   <div className="flex flex-wrap items-center gap-2">
 
                     <select aria-label="เพิ่มชิ้นของรถเข้าสถานี" value="" onChange={(event) => {
                       if (!event.target.value) return;
                       const source = editingJob.parts[Number(event.target.value)];
-                      const station = workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ";
+                      const station = workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0];
                       if (editingJob.parts.some((part) => part.station_code === station && part.part_category === source.part_category && part.part_name === source.part_name)) return;
                       setEditingJob({ ...editingJob, parts: [...editingJob.parts, { ...source, id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "completed", work_date: null }] });
                     }} className="rounded-lg border p-2 text-xs">
                       <option value="">เพิ่มจากชิ้นของรถคันนี้</option>
                       {editingJob.parts.map((part, index, parts) => parts.findIndex((item) => item.part_name === part.part_name && item.part_category === part.part_category) === index &&
-                        !parts.some((item) => item.station_code === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ") && item.part_name === part.part_name && item.part_category === part.part_category) &&
+                        !parts.some((item) => item.station_code === (workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]) && item.part_name === part.part_name && item.part_category === part.part_category) &&
                         <option key={index} value={index}>{part.part_name} ({part.part_category === "main" ? "หลัก" : "รอง"})</option>)}
                     </select>
                     <details className="rounded-lg border bg-white p-2 text-xs">
                       <summary className="cursor-pointer font-semibold">เลือกหลายชิ้น</summary>
-                      <div key={workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ"} className="mt-2 max-h-56 space-y-2 overflow-auto">
+                      <div key={workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]} className="mt-2 max-h-56 space-y-2 overflow-auto">
                         {editingJob.parts.map((part, index, parts) => parts.findIndex((item) => item.part_name === part.part_name && item.part_category === part.part_category) === index &&
-                          !parts.some((item) => item.station_code === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ") && item.part_name === part.part_name && item.part_category === part.part_category) &&
+                          !parts.some((item) => item.station_code === (workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]) && item.part_name === part.part_name && item.part_category === part.part_category) &&
                           <label key={index} className="flex gap-2"><input type="checkbox" value={index} data-bulk-part />{part.part_name} ({part.part_category === "main" ? "หลัก" : "รอง"})</label>)}
                         <button type="button" className="rounded bg-[#122546] px-3 py-2 text-white" onClick={(event) => {
                           const panel = event.currentTarget.closest("details");
                           const checked = Array.from(panel?.querySelectorAll<HTMLInputElement>("input[data-bulk-part]:checked") ?? []);
                           if (!checked.length) return notify("กรุณาเลือกชิ้นงาน");
-                          const station = workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ";
+                          const station = workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0];
                           const additions = checked.map((input): JobPartItem => ({ ...editingJob.parts[Number(input.value)],
                             id: undefined, station_code: station, assigned_user_id: null, assigned_user_name: null, share_weight: 1, part_status: "completed", work_date: null }));
                           setEditingJob({ ...editingJob, parts: [...editingJob.parts, ...additions] });
@@ -1056,7 +1069,7 @@ export default function OperationsView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {editingJob.parts.map((part, idx) => part.station_code === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ") && (
+                      {editingJob.parts.map((part, idx) => part.station_code === (workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0]) && (
                         <tr key={part.id ?? `new-${idx}`}>
                           <td className="py-2.5 px-3 font-semibold text-slate-800">
                             {part.part_name}
@@ -1154,7 +1167,7 @@ export default function OperationsView({
                           </td>
                         </tr>
                       ))}
-                      {!editingJob.parts.some((part) => part.station_code === (workStation || editingJob.parts[0]?.station_code || "ส่งจ๊อบ")) && (
+                      {!editingJob.parts.some((part) => part.station_code === (workStation || editingJob.parts.find((part) => STATIONS_12.includes(part.station_code))?.station_code || STATIONS_12[0])) && (
                         <tr>
                           <td
                             colSpan={7}

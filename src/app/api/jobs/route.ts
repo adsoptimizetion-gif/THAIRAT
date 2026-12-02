@@ -35,7 +35,6 @@ export async function GET(req: NextRequest) {
         j.target_finish_date::text,
         j.actual_finish_date::text,
         j.delivered_date::text,
-        j.current_station,
         j.job_status,
         j.remarks
       FROM repair_jobs j
@@ -86,13 +85,10 @@ export async function GET(req: NextRequest) {
         statusStr === "12.ส่งมอบ";
 
       const hasManagedPart = parts.some(
-        (p) =>
-          p.assigned_user_id !== null ||
-          (p.station_code && p.station_code !== "ส่งจ๊อบ")
+        (p) => p.assigned_user_id !== null || p.part_status !== "pending"
       );
       const isManaged =
         isDelivered ||
-        (j.current_station && j.current_station !== "ส่งจ๊อบ") ||
         hasManagedPart;
 
       return {
@@ -261,7 +257,7 @@ export async function POST(req: NextRequest) {
           ${body.sa_name || null},
           ${body.check_in_date || today}::date,
           ${body.target_finish_date || null}::date,
-          'ส่งจ๊อบ',
+          '01.เคาะ',
           '09.จอดรอเข้าซ่อม',
           ${body.remarks || null}
         )
@@ -278,7 +274,7 @@ export async function POST(req: NextRequest) {
           INSERT INTO job_station_parts (
             repair_job_id, station_code, part_category, part_name, qty, part_status
           )
-          VALUES (${created.id}, 'ส่งจ๊อบ', 'main', ${name}, 1, 'pending')
+          VALUES (${created.id}, '01.เคาะ', 'main', ${name}, 1, 'pending')
         `;
       }
 
@@ -294,17 +290,22 @@ export async function POST(req: NextRequest) {
       `;
       if (!allowedJob) return NextResponse.json({ error: "ไม่พบใบงานในสาขาที่เข้าถึงได้" }, { status: 404 });
       const isDelivered = Boolean(body.is_delivered);
-      const currentStation = isDelivered
-        ? "12.รอส่งมอบ"
-        : String(body.current_station || "ส่งจ๊อบ");
       const jobStatus = isDelivered
         ? "12.ส่งมอบแล้ว"
         : String(body.job_status || "10.กำลังซ่อม");
+      const checkInDate = String(body.check_in_date || "");
+      const targetFinishDate = String(body.target_finish_date || "");
       const actualFinishDate = body.actual_finish_date || (isDelivered ? body.delivered_date || null : null);
       const deliveredDate = isDelivered ? String(body.delivered_date ?? "") : null;
-      if (deliveredDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(deliveredDate) ||
-          !Number.isFinite(Date.parse(deliveredDate)) || new Date(deliveredDate).toISOString().slice(0, 10) !== deliveredDate ||
-          deliveredDate > today)) {
+      const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+      if (!validDate(checkInDate)) {
+        return NextResponse.json({ error: "กรุณาระบุวันที่รถเข้าให้ถูกต้อง" }, { status: 400 });
+      }
+      if (targetFinishDate && !validDate(targetFinishDate)) {
+        return NextResponse.json({ error: "กรุณาระบุวันที่เป้าหมายให้ถูกต้อง" }, { status: 400 });
+      }
+      if (deliveredDate !== null && (!validDate(deliveredDate) || deliveredDate > today)) {
         return NextResponse.json({ error: "กรุณาระบุวันที่ส่งมอบที่ถูกต้องและไม่เกินวันนี้" }, { status: 400 });
       }
       const changedBy = viewer.id;
@@ -343,9 +344,9 @@ export async function POST(req: NextRequest) {
       await sql`
         UPDATE repair_jobs
         SET
-          current_station = ${currentStation},
           job_status = ${jobStatus},
-          target_finish_date = ${body.target_finish_date || null}::date,
+          check_in_date = ${checkInDate}::date,
+          target_finish_date = ${targetFinishDate || null}::date,
           actual_finish_date = ${actualFinishDate}::date,
           delivered_date = ${deliveredDate}::date,
           remarks = ${body.remarks || null},
@@ -361,7 +362,7 @@ export async function POST(req: NextRequest) {
         const partName = String(p.part_name || "").trim();
         if (!partName) continue;
 
-        const stationCode = String(p.station_code || currentStation || "ส่งจ๊อบ");
+        const stationCode = String(p.station_code || "01.เคาะ");
         const assignedUserId = p.assigned_user_id ? Number(p.assigned_user_id) : null;
         const shareWeight = Number(p.share_weight || 1);
         const partStatus = ["pending", "in_progress", "rework", "completed"].includes(
@@ -437,7 +438,7 @@ export async function POST(req: NextRequest) {
       // ลบชิ้นส่วนที่ผู้ใช้กดลบออกจากหน้าจัดการรถ
       for (const ep of existingParts) {
         const epId = Number(ep.id);
-        if (!keptIds.has(epId)) {
+        if (!keptIds.has(epId) && !["11.พักซ่อม", "12.รอส่งมอบ", "ส่งจ๊อบ"].includes(String(ep.station_code))) {
           await sql`DELETE FROM job_station_parts WHERE id = ${epId}`;
         }
       }
