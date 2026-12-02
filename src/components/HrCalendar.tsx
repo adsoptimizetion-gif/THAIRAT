@@ -187,7 +187,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
             onClick={() => {setActive(date);setDraft((p) => ({...p,id:0,date,title:""}));}}>
             <span className="font-semibold">{index+1}</span>
             {events.length > 0 && <span className="block truncate">วันหยุด {events.length>1 ? events.length : ""}</span>}
-            {management && <span className="block tabular-nums"><span className="block text-emerald-800">มา {total.present}</span><span className="block text-indigo-800">ลา {total.leave}</span><span className="block text-amber-900">สาย {total.late}</span><span className="block text-slate-600">จัดกะ {shifts.length}</span></span>}
+            {management && <span className="block tabular-nums"><span className="block text-emerald-800">มา {total.present}</span><span className="block text-indigo-800">ลา {total.leave}</span><span className="block text-amber-900">สาย {total.late}</span><span className="block text-slate-600">จัดกะ {shifts.filter((item) => !item.is_day_off).length}</span></span>}
             {plan && !shifts.length && <span className="block">{plan.starts_at.slice(0,5)}–{plan.ends_at.slice(0,5)}</span>}
             {log && <span className="block truncate">{labels[log.status] ?? log.status}</span>}
             {log?.check_in_at && <span className="block whitespace-nowrap tabular-nums">เข้า {show(log.check_in_at)}</span>}
@@ -214,7 +214,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
         <div className="space-y-2 border-t border-slate-200 pt-2">
           <strong>กะที่จัดไว้วันที่ {active}</strong>
           {activeShifts.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2 text-xs">
-            <span><b>{item.full_name}</b> · {item.branch_name} · {item.starts_at.slice(0,5)}–{item.ends_at.slice(0,5)}{item.ends_next_day?" (ข้ามวัน)":""}{item.starts_at===item.ends_at&&item.ends_next_day?" (24 ชม.)":""}</span>
+            <span><b>{item.full_name}</b> · {item.branch_name} · {item.is_day_off ? "วันหยุด" : item.starts_at.slice(0,5)+"–"+item.ends_at.slice(0,5)}{item.ends_next_day?" (ข้ามวัน)":""}{item.starts_at===item.ends_at&&item.ends_next_day?" (24 ชม.)":""}</span>
             {management && <button type="button" disabled={busy} className="text-rose-700 underline" onClick={() => void removeShift(item)}>ลบกะ</button>}
           </div>)}
           {!activeShifts.length && <p className="text-xs text-slate-500">ยังไม่มีกะที่จัดไว้วันนี้ </p>}
@@ -232,7 +232,7 @@ export default function HrCalendar({ management, attendanceRevision = 0 }: { man
           const mine = (data.schedules ?? []).filter((row) => row.effective_from <= active && (row.user_id === data.currentUserId || row.user_id === null))
             .sort((a,b) => Number(b.user_id !== null) - Number(a.user_id !== null) || b.effective_from.localeCompare(a.effective_from))[0];
           const works = Boolean(mine?.weekdays?.includes(weekday));
-          return <p>ตารางงาน: {daily?.is_day_off ? "วันหยุด" : daily ? `กะ ${daily.starts_at.slice(0,5)}–${daily.ends_at.slice(0,5)}${daily.ends_next_day?" (ข้ามวัน)":""}` : mine ? (works ? `เข้างาน ${mine.starts_at.slice(0,5)}–${mine.ends_at.slice(0,5)}` : "วันหยุดประจำสัปดาห์") : "ยังไม่มีตารางงาน"}</p>;
+          return <p>ตารางงาน: {!daily && holidays.some((holiday) => holiday.date === active) ? "วันหยุดบริษัท" : daily?.is_day_off ? "วันหยุด" : daily ? `กะ ${daily.starts_at.slice(0,5)}–${daily.ends_at.slice(0,5)}${daily.ends_next_day?" (ข้ามวัน)":""}` : mine ? (works ? `เข้างาน ${mine.starts_at.slice(0,5)}–${mine.ends_at.slice(0,5)}` : "วันหยุดประจำสัปดาห์") : "ยังไม่มีตารางงาน"}</p>;
         })()}
       </div>
       {management && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
