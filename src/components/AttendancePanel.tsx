@@ -352,7 +352,11 @@ export default function AttendancePanel({ management = false }: { management?: b
       {management && <nav aria-label="จัดการ HR" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3">
         {[["history","วันนี้และประวัติ"],["leave","อนุมัติลา"],["manual","ลงเวลาด้วยมือ"],["radius","รัศมีเช็กอินสาขา"],["devices","Device ID"],["outside","เช็กอินนอกสถานที่"],["overtime","เวลาทำงานและ OT"],["calendar","ปฏิทิน"],["employment","พนักงาน"],["annual","รายงานประจำปี"]].map(([key,label]) =>
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
-            className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}</button>)}
+            className={`rounded-lg px-3 py-2 text-sm ${tab === key ? "bg-[#122546] text-white" : "bg-slate-50"}`}>{label}{key === "leave" && approvalCounts.leave > 0 && <span
+              aria-label={`${approvalCounts.leave} คำขอรออนุมัติ`}
+              className="ml-2 inline-block rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950 motion-safe:animate-pulse">
+              {approvalCounts.leave}
+            </span>}</button>)}
       </nav>}
       {management && <section aria-label="สรุปคำขออนุมัติ" className="grid gap-3 md:grid-cols-3">
         {[
