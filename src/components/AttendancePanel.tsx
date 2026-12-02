@@ -206,7 +206,7 @@ export default function AttendancePanel({ management = false }: { management?: b
         }
         setMessage(
           res.ok
-            ? `เช็กอินสำเร็จที่ ${data.branch_name || "สาขาของบัญชี"} (ระยะห่าง ${data.distance_meters} ม. / รัศมีที่ตั้งไว้ ${data.radius_meters} ม.)`
+            ? data.duplicate ? `เช็กอินไว้แล้ว เวลา ${formatTime(data.record.check_in_at)}` : `เช็กอินสำเร็จที่ ${data.branch_name || "สาขาของบัญชี"} (ระยะห่าง ${data.distance_meters} ม. / รัศมีที่ตั้งไว้ ${data.radius_meters} ม.)`
             : data.error
         );
         if (res.ok) await loadHr();

@@ -332,7 +332,7 @@ export async function POST(req: NextRequest) {
 
     // 3) ยื่นคำขอลา (ทุกคนยื่นของตนเองได้)
     if (action === "request_leave") {
-      const leaveType = String(body.leave_type || "sick");
+      const leaveType = body.leave_type === "annual" ? "vacation" : String(body.leave_type || "sick");
       const startDate = String(body.start_date || "");
       const endDate = String(body.end_date || startDate);
       const reason = String(body.reason || "").trim();
@@ -361,28 +361,25 @@ export async function POST(req: NextRequest) {
       }
 
       const [updated] = await sql`
-        UPDATE leave_requests
-        SET status = ${decision}, reviewed_by = ${user.id}, reviewed_at = NOW()
-        WHERE id = ${leaveId} AND status = 'pending'
-          AND (${isGlobalAdmin(user.role)} OR branch_id = ${user.branch_id})
-        RETURNING *
+        WITH reviewed AS (
+          UPDATE leave_requests
+          SET status=${decision}, approved_by=${user.id}, approved_at=now()
+          WHERE id=${leaveId} AND status='pending'
+            AND (${isGlobalAdmin(user.role)} OR branch_id=${user.branch_id})
+          RETURNING *
+        ), recorded AS (
+          INSERT INTO attendance (work_date,user_id,branch_id,status,location_status,entry_mode,reason,approved_by)
+          SELECT day::date,r.user_id,r.branch_id,'leave','manual','manual',r.reason,${user.id}
+          FROM reviewed r CROSS JOIN LATERAL generate_series(r.start_date::timestamp,r.end_date::timestamp,interval '1 day') day
+          WHERE r.status='approved'
+          ON CONFLICT (work_date,user_id) DO UPDATE SET
+            status='leave', location_status='manual', entry_mode='manual', reason=EXCLUDED.reason,
+            approved_by=EXCLUDED.approved_by, updated_at=now()
+          WHERE attendance.check_in_at IS NULL
+        )
+        SELECT * FROM reviewed
       `;
-
       if (!updated) return NextResponse.json({ error: "ไม่พบคำขอที่รออนุมัติในสาขานี้" }, { status: 404 });
-      if (decision === "approved") {
-        await sql`
-          INSERT INTO attendance (work_date, user_id, branch_id, status, entry_mode, reason, approved_by)
-          SELECT d::date, ${updated.user_id}, ${updated.branch_id}, 'leave', 'manual', ${updated.reason}, ${user.id}
-          FROM generate_series(${updated.start_date}::date, ${updated.end_date}::date, '1 day'::interval) AS d
-          ON CONFLICT (work_date, user_id) DO UPDATE SET
-            status = 'leave',
-            entry_mode = 'manual',
-            reason = EXCLUDED.reason,
-            approved_by = ${user.id},
-            updated_at = NOW()
-        `;
-      }
-
       return NextResponse.json({ ok: true, leaveRequest: updated });
     }
 
@@ -426,6 +423,16 @@ export async function POST(req: NextRequest) {
 
     if (action !== "gps_checkin" && action !== "request_outside_checkin") {
       return NextResponse.json({ error: "ไม่รองรับคำสั่งนี้" }, { status: 400 });
+    }
+    const findCurrentCheckin = async () => {
+      const [record] = await sql`SELECT check_in_at, check_out_at, status FROM attendance
+        WHERE user_id=${user.id} AND work_date=${getBangkokDate()}::date AND check_in_at IS NOT NULL`;
+      return record;
+    };
+    if (action === "gps_checkin") {
+      await sql`INSERT INTO attendance_checkin_attempts (user_id,work_date) VALUES (${user.id},${getBangkokDate()}::date)`;
+      const current = await findCurrentCheckin();
+      if (current) return NextResponse.json({ ok:true, duplicate:true, record:current });
     }
     const lat = Number(body.lat);
     const lng = Number(body.lng);
@@ -491,7 +498,11 @@ export async function POST(req: NextRequest) {
       RETURNING *
     `;
 
-    if (!saved) return NextResponse.json({ error: "วันนี้มีรายการลงเวลาแล้ว" }, { status: 409 });
+    if (!saved) {
+      const current = await findCurrentCheckin();
+      if (current) return NextResponse.json({ ok:true, duplicate:true, record:current });
+      return NextResponse.json({ error: "วันนี้มีรายการลงเวลาแล้ว" }, { status: 409 });
+    }
     return NextResponse.json({ ok: true, record: saved, distance_meters: distance, radius_meters: radiusMeters, branch_name: b.branch_name });
   } catch (err) {
     console.error("POST /api/hr error:", err);
