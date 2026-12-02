@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
       const date = String(body.effective_from || "");
       const starts = String(body.starts_at || "");
       const ends = String(body.ends_at || "");
-      const weekdays = Array.isArray(body.weekdays) ? [...new Set(body.weekdays.map(Number))] : [];
+      const weekdays: number[] = Array.isArray(body.weekdays) ? [...new Set<number>(body.weekdays.map((day: unknown) => Number(day)))] : [];
       const breakMinutes = Number(body.break_minutes ?? 60);
       const grace = Number(body.late_grace_minutes ?? 5);
       if (!Number.isSafeInteger(branch) || branch <= 0 || !Number.isSafeInteger(employee) || employee <= 0 ||
