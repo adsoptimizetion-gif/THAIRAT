@@ -5,7 +5,7 @@ import { getBangkokDate } from "@/lib/helpers";
 type Holiday = { id:number; date:string; title:string; branch_id:number | null; branch_name:string | null };
 type WorkSchedule = { id:number; branch_id:number; user_id:number|null; effective_from:string; starts_at:string; ends_at:string; weekdays:number[]; break_minutes:number; late_grace_minutes:number; full_name:string|null; branch_name:string|null };
 type Staff = { id:number; employee_code:string; full_name:string; branch_id:number };
-type Shift = { id:number; branch_id:number; user_id:number; work_date:string; starts_at:string; ends_at:string; ends_next_day:boolean; is_day_off:boolean; late_grace_minutes:number; break_minutes:number; late_grace_minutes:number; full_name:string; branch_name:string };
+type Shift = { id:number; branch_id:number; user_id:number; work_date:string; starts_at:string; ends_at:string; ends_next_day:boolean; is_day_off:boolean; break_minutes:number; late_grace_minutes:number; full_name:string; branch_name:string };
 type CalendarData = { totals: {date:string;branch_id:number|null;present:number;leave:number;late:number}[]; holidays:Holiday[]; branches:{id:number;branch_name:string}[]; attendance:{date:string;status:string;check_in_at:string | null;check_out_at:string | null}[]; schedules:WorkSchedule[]; shifts:Shift[]; staff:Staff[]; currentUserId:number; all:boolean };
 const field = "rounded-lg border border-slate-300 px-3 py-2 text-sm";
 const labels: Record<string,string> = {present:"มาทำงาน",late:"มาสาย",leave:"ลา",absent:"ขาดงาน",holiday:"วันหยุด"};
