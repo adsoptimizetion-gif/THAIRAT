@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { CalendarDays, Clock3, MapPin, UserRound, ClipboardList } from "lucide-react";
 import { getBangkokDate } from "@/lib/helpers";
 import OvertimePanel from "@/components/OvertimePanel";
 import HrCalendar from "@/components/HrCalendar";
@@ -313,6 +314,14 @@ export default function AttendancePanel({ management = false }: { management?: b
     await loadHr();
   }
 
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    if (management) return;
+    setNow(new Date());
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [management]);
+
   if (!hrData) return <p role="status">{message || "กำลังโหลดข้อมูลลงเวลา…"}</p>;
 
   if (management && !hrData.canManage) return <p>คุณไม่มีสิทธิ์จัดการ HR</p>;
@@ -322,13 +331,32 @@ export default function AttendancePanel({ management = false }: { management?: b
   const monthly = (hrData.month === month ? hrData.monthly : []).filter(matches);
   return (
     <div className="space-y-5">
-      {!management && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-        <h2 className="font-semibold text-[#122546]">เช็กอินของฉัน · {hrData.branches.find((branch) => branch.id === hrData.currentUser.branch_id)?.branch_name ?? "ยังไม่ได้กำหนดสาขา"}</h2>
-      <div className="grid grid-cols-2 gap-2 sm:flex">
-        <button type="button" onClick={handleGpsCheckin} disabled={locating} className="rounded-lg bg-[#122546] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locating ? "กำลังตรวจตำแหน่ง…" : "เช็กอินเข้างาน"}</button>
-        <button type="button" onClick={handleCheckout} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold">เช็กเอาต์</button>
-      </div>
-      </section>}
+      <header className="flex items-center gap-3 rounded-2xl bg-[#122546] px-5 py-4 text-white">
+        <span className="text-lg font-bold">HRM</span><span className="border-l border-white/25 pl-3 text-sm">RepairOps · บุคลากร</span>
+      </header>
+      {!management ? <>
+        <div>
+          <h1 className="text-2xl font-bold text-[#122546]">เช็กอินของฉัน</h1>
+          <p className="mt-1 text-sm text-slate-600">{hrData.currentUser.full_name}</p>
+        </div>
+        <section className="rounded-2xl bg-gradient-to-br from-sky-100 to-blue-50 p-5 text-center sm:p-7">
+          <p className="text-sm text-slate-700">{now?.toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "full" })}</p>
+          <p className="my-3 text-5xl font-bold tabular-nums tracking-tight text-[#122546]">{now?.toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour12: false }) ?? "--:--:--"}</p>
+          <div className="mx-auto flex max-w-md flex-col gap-2">
+            <button type="button" onClick={handleGpsCheckin} disabled={locating} className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 font-bold text-white hover:bg-blue-800 disabled:opacity-50"><MapPin size={22}/>{locating ? "กำลังตรวจตำแหน่ง…" : "เช็กอินเข้างาน"}</button>
+            <button type="button" onClick={handleCheckout} className="min-h-11 rounded-xl border border-blue-200 bg-white px-4 text-sm font-semibold text-[#122546]">เช็กเอาต์</button>
+          </div>
+        </section>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-slate-200 bg-white p-4"><MapPin size={19} className="mb-2 text-blue-700"/><p className="text-xs text-slate-600">สาขาประจำ</p><p className="font-semibold">{hrData.branches.find((item) => item.id === hrData.currentUser.branch_id)?.branch_name ?? "ยังไม่ได้กำหนดสาขา"}</p></div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4"><Clock3 size={19} className="mb-2 text-blue-700"/><p className="text-xs text-slate-600">ลงเวลาวันนี้</p><p className="font-semibold">{formatTime(hrData.myAttendance.find((row) => row.work_date?.slice(0,10) === getBangkokDate())?.check_in_at ?? null)}</p></div>
+        </div>
+        <nav aria-label="บริการพนักงาน" className="grid grid-cols-3 gap-2 text-center text-xs font-semibold text-[#122546]">
+          <a className="rounded-xl border bg-white p-3" href="#hr-my-schedule"><CalendarDays className="mx-auto mb-1" size={20}/>ตารางงาน</a>
+          <a className="rounded-xl border bg-white p-3" href="#hr-my-leave"><ClipboardList className="mx-auto mb-1" size={20}/>ขอลา</a>
+          <a className="rounded-xl border bg-white p-3" href="#hr-monthly"><UserRound className="mx-auto mb-1" size={20}/>ประวัติลงเวลา</a>
+        </nav>
+      </> : <div><h1 className="text-2xl font-bold text-[#122546]">ภาพรวมผู้จัดการ</h1><p className="mt-1 text-sm text-slate-600">การลงเวลาและคำขอของทีม</p></div>}
       {message && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm">{message}</p>}
       {management && tab === "history" && <div className="flex flex-wrap gap-2">
         {["admin", "owner"].includes(hrData.currentUser.role) && <select aria-label="กรองสาขา" value={branch} onChange={(e) => { setBranch(e.target.value); setEmployee(""); }} className="rounded border p-2">
@@ -339,12 +367,12 @@ export default function AttendancePanel({ management = false }: { management?: b
             <option key={id} value={id}>{name}</option>)}
         </select>
       </div>}
-      {(!management || tab === "history") && <section className="space-y-3 rounded-xl border bg-white p-5">
+      {(!management || tab === "history") && <section id="hr-monthly" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
         <h2 className="font-semibold">สรุปประจำเดือน{management ? " · คน-วัน" : ""}</h2>
         <input type="month" aria-label="เดือนสรุป" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="rounded border p-2" />
-        <div className="flex flex-wrap gap-2">{Object.entries(attendanceLabels).filter(([key]) => key !== "leave_pending").map(([key,label]) =>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(attendanceLabels).filter(([key]) => key !== "leave_pending").map(([key,label]) =>
           <button key={key} type="button" aria-pressed={monthStatus === key} onClick={() => setMonthStatus(monthStatus === key ? "" : key)}
-            className="rounded border px-3 py-2 text-sm">{label} {monthly.filter((row) => row.status === key).length}</button>)}</div>
+            className={`min-h-16 rounded-xl px-2 py-2 text-xs font-semibold aria-pressed:ring-2 aria-pressed:ring-blue-700 ${({present:"bg-sky-100",late:"bg-amber-100",absent:"bg-rose-100",leave:"bg-violet-100"} as Record<string,string>)[key] ?? "bg-slate-100"}`}><span className="block text-xl tabular-nums">{monthly.filter((row) => row.status === key).length}</span>{label}</button>)}</div>
         {monthStatus && <ul className="space-y-1 text-sm">{monthly.filter((row) => row.status === monthStatus).map((row) =>
           <li key={row.id}><button type="button" className="underline" onClick={() => setDate(row.work_date)}>{row.work_date}</button>
             {" · "}{row.full_name} · {formatTime(row.check_in_at)} – {formatTime(row.check_out_at)}</li>)}</ul>}
@@ -444,10 +472,10 @@ export default function AttendancePanel({ management = false }: { management?: b
             </tr>)}</tbody></table>}
         {hrData.date === date && !hrData.attendance.length && <p className="text-sm text-slate-500">ยังไม่มีข้อมูลในวันที่เลือก</p>}
       </section>}
-      {!management && <HrCalendar management={false} attendanceRevision={attendanceRevision} />}
+      {!management && <div id="hr-my-schedule"><HrCalendar management={false} attendanceRevision={attendanceRevision} /></div>}
         <div className="space-y-6">
           <section className="grid md:grid-cols-2 gap-6">
-            {!management && <form onSubmit={handleRequestLeave} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
+            {!management && <form id="hr-my-leave" onSubmit={handleRequestLeave} className="bg-white p-5 rounded-xl shadow-sm space-y-3">
               <h2 className="font-bold text-slate-800">ยื่นคำขอลางาน</h2>
               <div className="grid grid-cols-2 gap-3">
                 <select
